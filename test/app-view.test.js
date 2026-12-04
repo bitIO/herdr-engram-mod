@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { execFileSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,6 +34,7 @@ const dir = mkdtempSync(join(tmpdir(), "engram-view-"));
 process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 const db = fixture(dir);
 const calls = [], timers = [], commands = [];
+const store = new Map(), posted = [], badges = [], closed = [];
 let visible = true, space = `${HOME}/dev/alpha`;
 globalThis.fake = {
   element,
@@ -49,9 +51,13 @@ globalThis.fake = {
     window: () => ({ visible }),
     layout: () => ({ type: "row", children: [{ id: "b7", content: { mod: "engram" } }] }),
     props: () => null,
-    closeOverlay: () => {},
+    closeOverlay: (id) => closed.push(id),
     nextCommand: () => new Promise((resolve) => commands.push(resolve)),
     checking: () => false,
+    shared: (key) => store.get(key),
+    setShared: (key, value) => store.set(key, structuredClone(value)),
+    notify: (n) => `toast-${posted.push(n)}`,
+    setBadge: (text) => badges.push(text),
   },
 };
 const stub = (source) => ({ shortCircuit: true, format: "module", source });
@@ -93,10 +99,10 @@ test("the block shows the feed, toggles scope, polls gently and closes", async (
   await settle();
   assert.ok(!text(view.render(cx)).includes("beta"));
 
-  assert.equal(timers[0].ms, 3000);
+  const poll = timers.find((t) => t.ms === 3000);
   const before = calls.length;
   visible = false;
-  timers[0].f(cx);
+  poll.f(cx);
   await settle();
   assert.equal(calls.length, before);
 
@@ -127,7 +133,7 @@ test("a card opens the memory behind it, with status pinned, and back returns to
   for (const part of ["Watch the WAL", "0.82", "possible conflict", "Token overflow"]) assert.ok(screen.includes(part), part);
 
   space = `${HOME}/dev/beta`; // another space: the next poll leaves the detail
-  timers.at(-1).f(cx);
+  timers.findLast((t) => t.ms === 3000).f(cx);
   await settle();
   assert.ok(!text(view.render(cx)).includes("‹ Feed"));
   find(view.render(cx), "observation:save:o5").handlers.click({}, cx);
@@ -137,4 +143,45 @@ test("a card opens the memory behind it, with status pinned, and back returns to
   assert.ok(text(view.render(cx)).includes("all projects"));
   assert.ok(!text(view.render(cx)).includes("‹ Feed"));
   assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
+});
+
+test("announces a new conflict and sync changes once, even while hidden, and badges pending items", async () => {
+  visible = false;
+  store.clear();
+  posted.length = badges.length = closed.length = 0;
+  const writable = new DatabaseSync(db);
+  const first = new Engram(), second = new Engram();
+  first.init(null, cx);
+  await settle();
+  assert.deepEqual([posted.length, badges.at(-1)], [0, "1"]); // baseline: badge, no toasts
+  second.init(null, cx);
+  await settle();
+  const watchers = timers.filter((t) => t.ms === 10000).slice(-2);
+  const tick = async () => { for (const w of watchers) w.f(cx); await settle(); };
+
+  writable.exec("insert into memory_relations values ('r9', 'o5', 'o3', 'pending', null, 0.9, 'pending', null, '2026-12-04 11:59:59')");
+  writable.exec("update sync_state set lifecycle = 'degraded', consecutive_failures = 3, last_error = '401 Unauthorized'");
+  await tick();
+  assert.deepEqual(posted.map((n) => n.title), ["Conflict in beta", "Sync failing"]);
+  assert.deepEqual(posted[0].action, { name: "layout.show", args: { id: "b7" } });
+  assert.equal(badges.at(-1), "3");
+  await tick();
+  assert.equal(posted.length, 2);
+
+  writable.exec("update memory_relations set judgment_status = 'judged'; update sync_state set lifecycle = 'healthy', consecutive_failures = 0");
+  await tick();
+  assert.deepEqual(posted.map((n) => n.title).slice(2), ["Sync caught up"]);
+  assert.deepEqual(closed, ["toast-2"]); // the sticky failing toast
+  assert.equal(badges.at(-1), null);
+  writable.close();
+  assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
+});
+
+test("a fresh run never closes an overlay id persisted by an earlier one", async () => {
+  store.set("engram.watch", { conflicts: [], sync: { state: "failing", since: 0, waiting: 1, toast: "o3" } });
+  posted.length = closed.length = 0;
+  new Engram().init(null, cx); // the fixture is healthy by now: this run sees the recovery
+  await settle();
+  assert.deepEqual(posted.map((n) => n.title), ["Sync caught up"]);
+  assert.deepEqual(closed, []);
 });
