@@ -16,7 +16,7 @@ type Span = [text: string, style?: string];
 type Line = { spans: Span[]; right?: Span[]; id?: string };
 
 const BOLD = "1;38;5;255", DIM = "38;5;243", TEAL = "38;5;73", BLUE = "38;5;68", CORAL = "38;5;209";
-const GLYPH = { saved: "●", updated: "◐", deleted: "○", prompt: "›", started: "▸", ended: "▪" };
+const GLYPH = { saved: "●", updated: "◐", deleted: "○", prompt: "›", started: "▸", ended: "▪", conflict: "◆" };
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
 
 export function age(ms: number): string {
@@ -115,9 +115,41 @@ function body(events: FeedEvent[], now: number): Line[] {
   return lines;
 }
 
-// Events in on-screen order, for ↑↓.
-export const displayOrder = (events: FeedEvent[]) =>
-  [...Map.groupBy(events, (e) => e.sessionId).values()].flat().map((e) => e.id);
+const PROJECT = 12; // width of the log's project column
+const column = (text: string) => {
+  const t = fit(text, PROJECT);
+  return `${t}${" ".repeat(PROJECT - textWidth(t))} `;
+};
+
+// All projects: one line per event, with a rule wherever the log crosses into an earlier hour.
+function log(events: FeedEvent[], older: number, now: number, width: number): Line[] {
+  const lines: Line[] = [];
+  let hour: number | undefined;
+  for (const e of events) {
+    const at = Math.floor(e.at / HOUR);
+    if (hour !== undefined && at < hour) {
+      const rule = ` ── ${new Date(hour * HOUR).toISOString().slice(11, 16)} UTC `;
+      lines.push({ spans: [[rule + "─".repeat(Math.max(0, width - rule.length - 1)), DIM]] });
+    }
+    hour = at;
+    const quiet = e.kind === "prompt" || e.kind === "started" || e.kind === "ended" || e.kind === "deleted";
+    lines.push({
+      id: e.id,
+      spans: [
+        [` ${age(now - e.at).padStart(3)} `, DIM],
+        [`${GLYPH[e.kind]} ${e.kind.padEnd(8)} `, e.kind === "conflict" ? CORAL : TEAL],
+        [column(clean(e.project))],
+        [label(e), quiet ? DIM : BOLD],
+      ],
+    });
+  }
+  if (older > 0) lines.push({ spans: [] }, { spans: [[`   … ${older} older ${older === 1 ? "event" : "events"}`, DIM]] });
+  return lines;
+}
+
+// Events in on-screen order, for ↑↓: the log as read, the project feed grouped by session.
+export const displayOrder = (events: FeedEvent[], all = false) =>
+  (all ? events : [...Map.groupBy(events, (e) => e.sessionId).values()].flat()).map((e) => e.id);
 
 const waiting = (total: number) => `${total} ${total === 1 ? "conflict" : "conflicts"} waiting for judgment`;
 
@@ -189,8 +221,10 @@ function changeLine(d: Detail): Line[] {
   ];
 }
 
+const isObservation = (id: string) => id.startsWith("o:") || id.startsWith("c:");
+
 function detailBody(d: Detail, now: number, width: number): Line[] {
-  const observation = d.id.startsWith("o:");
+  const observation = isObservation(d.id);
   const heading = observation ? clean(d.title) || "(untitled)" : d.kind === "prompt" ? "" : `session ${clean(shortSession(d.sessionId))}`;
   const lead: Span = [` ${GLYPH[d.kind]} ${d.kind}  `, TEAL];
   const titles = wrapLine(heading, Math.max(1, width - textWidth(lead[0]) - 1));
@@ -239,7 +273,7 @@ function detailLayout(view: View) {
   const header: Line[] = error ? wrap(clean(error), width - 2).map((t): Line => ({ spans: [[` ${t}`, CORAL]] })) : [];
   if (snapshot?.project && snapshot.conflict)
     header.push({ spans: [[` ┄ ◆ ${waiting(snapshot.conflict.total)}`, CORAL]] }, { spans: [[` ${"─".repeat(Math.max(0, width - 2))}`, DIM]] });
-  const ref = detail ? (detail.id.startsWith("o:") ? "observation" : detail.kind === "prompt" ? "prompt" : "session") : "";
+  const ref = detail ? (isObservation(detail.id) ? "observation" : detail.kind === "prompt" ? "prompt" : "session") : "";
   const number = detail && ref !== "session" ? ` #${detail.recordId}` : "";
   const rev = detail && ref === "observation" ? `  rev ${detail.revision}` : "";
   header.push({ spans: [[" ← feed", DIM]], right: [[`${ref}${number}${rev}`, DIM]] }, { spans: [] });
@@ -272,11 +306,13 @@ export function render(view: View): string[] {
   const { snapshot, error, width, height, now } = view;
   const header: Line[] = [];
   let content: Line[] = [];
+  const all = snapshot?.project ? snapshot.all : undefined;
   if (snapshot?.project) {
+    const other = all ? clean(all.workspace ?? "") || "this project" : "all projects";
     header.push(
-      { spans: [[" scope ", DIM], [clean(snapshot.project), BOLD]] },
+      { spans: [[" scope ", DIM], [clean(snapshot.project), BOLD], [`  a for ${other}`, DIM]] },
       {
-        spans: [[" grouped by session", DIM]],
+        spans: [[all ? " newest first, one line each" : " grouped by session", DIM]],
         right: [
           [`${snapshot.savedToday} saved today`, DIM],
           ...(snapshot.conflict ? [[`  ${snapshot.conflict.total} pending`, CORAL] as Span] : []),
@@ -284,14 +320,15 @@ export function render(view: View): string[] {
       },
     );
     content = snapshot.events.length
-      ? body(snapshot.events, now)
+      ? all ? log(snapshot.events, all.older, now, width) : body(snapshot.events, now)
       : [{ spans: [[" No memory activity yet. It appears here as your agents work.", DIM]] }];
   } else if (snapshot) {
-    content = [{ spans: [[" No engram project for this workspace yet:", DIM]] }, { spans: [[` ${clean(snapshot.cwd)}`]] }];
+    content = [{ spans: [[" No engram project for this workspace yet:", DIM]] }, { spans: [[` ${clean(snapshot.cwd)}`]] }, { spans: [[" Press a for all projects.", DIM]] }];
   } else if (!error) content = [{ spans: [[" Reading engram…", DIM]] }];
   if (error) header.push(...wrap(clean(error), width - 2).map((t): Line => ({ spans: [[` ${t}`, CORAL]] })));
   header.push({ spans: [] });
-  if (snapshot?.project && snapshot.conflict)
+  if (all) header.push({ spans: [[` age  ${"kind".padEnd(11)}${column("project")}title`, DIM]] });
+  else if (snapshot?.project && snapshot.conflict)
     header.push(...conflictCard(snapshot.conflict, now, width, height < 18), { spans: [] });
 
   const room = Math.max(0, height - header.length - 1);
@@ -302,7 +339,7 @@ export function render(view: View): string[] {
     const last = content.findLastIndex((l) => l.id === selected);
     top = Math.max(0, Math.min(first, last + 2 - room));
   }
-  const footer = keys(["↑↓", "move"], ["enter", "open"], ["q", "close"]);
+  const footer = keys(["↑↓", "move"], ["enter", "open"], ["a", all ? "this project" : "all projects"], ["q", "close"]);
   return frame(header, content, top, room, footer, view, selected);
 }
 

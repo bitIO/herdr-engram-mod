@@ -8,8 +8,9 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 
 export type FeedEvent = {
-  id: string; // unique across kinds: o:<observation id>, p:<prompt id>, s:/e:<session id>
-  kind: "saved" | "updated" | "deleted" | "prompt" | "started" | "ended";
+  id: string; // unique across kinds: o:<observation id>, p:<prompt id>, s:/e:<session id>, c:<relation id>
+  kind: "saved" | "updated" | "deleted" | "prompt" | "started" | "ended" | "conflict"; // conflict: all projects only
+  project: string;
   at: number; // epoch ms
   title: string; // prompt: its text; started: the directory; ended: the session summary
   type: string;
@@ -35,7 +36,8 @@ export type Conflict = {
 };
 
 export type Snapshot =
-  | { project: string; events: FeedEvent[]; savedToday: number; conflict: Conflict | null }
+  // all is set in the all-projects scope: the workspace's own project (if any) and how many events the cap left out.
+  | { project: string; events: FeedEvent[]; savedToday: number; conflict: Conflict | null; all?: { workspace: string | null; older: number } }
   | { project: null; cwd: string };
 
 export type Detail = {
@@ -99,18 +101,21 @@ export async function resolveProject(db: string, cwd: string, home = homedir()):
 }
 
 type Row = {
-  id: string; kind: FeedEvent["kind"]; at: string; title: string | null; type: string; topic: string | null;
+  total: number; project: string | null; id: string; kind: FeedEvent["kind"]; at: string; title: string | null; type: string; topic: string | null;
   revision: number; snippet: string; session_id: string; started_at: string | null; ended_at: string | null;
 };
 
-type ConflictRow = Omit<Conflict, "at" | "topic"> & { at: string; topic: string | null };
+type ConflictRow = Omit<Conflict, "at" | "topic"> & {
+  at: string; topic: string | null; relationId: number; project: string | null; sessionId: string; snippet: string;
+};
 
 // Reads the base tables: engram doesn't write sync_mutations for every change. One entry per
 // observation, showing its latest change; updated_at also moves without a revision, so that isn't an update.
-export async function readFeed(db: string, cwd: string, limit = 100): Promise<Snapshot> {
-  const project = await resolveProject(db, cwd);
-  if (project === null) return { project: null, cwd };
-  const mine = `project = ${quote(project)}`;
+export async function readFeed(db: string, cwd: string, limit = 100, all = false): Promise<Snapshot> {
+  const workspace = await resolveProject(db, cwd);
+  if (!all && workspace === null) return { project: null, cwd };
+  const project = all ? "all projects" : workspace!;
+  const mine = all ? "1" : `project = ${quote(project)}`;
   // Compare to the second: only some engram timestamps carry a fraction.
   // rank and seq break same-second ties: a session ends after, and starts before, what happened in it.
   const rows = await query<Row>(
@@ -118,32 +123,33 @@ export async function readFeed(db: string, cwd: string, limit = 100): Promise<Sn
     `with feed as (
        select case when deleted_at is not null then 'deleted' when revision_count > 1 then 'updated' else 'saved' end as kind,
          'o:' || id as id, coalesce(deleted_at, case when revision_count > 1 then updated_at else created_at end) as at,
-         title, type, topic_key as topic, revision_count as revision, substr(content,1,300) as snippet, session_id,
+         title, type, topic_key as topic, revision_count as revision, substr(content,1,300) as snippet, session_id, project,
          1 as rank, id as seq
        from observations where ${mine}
        union all
-       select 'prompt', 'p:' || id, created_at, substr(content,1,300), '', null, 0, '', session_id, 1, id
+       select 'prompt', 'p:' || id, created_at, substr(content,1,300), '', null, 0, '', session_id, project, 1, id
        from user_prompts where ${mine}
        union all
-       select 'started', 's:' || id, started_at, directory, '', null, 0, '', id, 0, rowid
+       select 'started', 's:' || id, started_at, directory, '', null, 0, '', id, project, 0, rowid
        from sessions where ${mine}
        union all
-       select 'ended', 'e:' || id, ended_at, substr(summary,1,300), '', null, 0, '', id, 2, rowid
+       select 'ended', 'e:' || id, ended_at, substr(summary,1,300), '', null, 0, '', id, project, 2, rowid
        from sessions where ${mine} and ended_at is not null
      )
-     select f.kind, f.id, f.at, f.title, f.type, f.topic, f.revision, f.snippet, f.session_id, s.started_at, s.ended_at
+     select count(*) over () as total, f.project, f.kind, f.id, f.at, f.title, f.type, f.topic, f.revision, f.snippet, f.session_id, s.started_at, s.ended_at
      from feed f left join sessions s on s.id = f.session_id
      order by substr(f.at,1,19) desc, f.rank desc, f.seq desc limit ${Math.trunc(limit)}`,
   );
-  const [conflict] = await query<ConflictRow>(
+  const pending = await query<ConflictRow>(
     db,
     `select count(*) over () as total, r.created_at as at, coalesce(nullif(r.relation,'pending'),'') as relation, r.confidence,
+       r.id as relationId, n.project, n.session_id as sessionId, substr(n.content,1,300) as snippet,
        n.topic_key as topic, n.title, n.type, o.id as oldId, o.title as oldTitle, o.type as oldType
      from memory_relations r
      join observations n on n.sync_id = r.source_id and n.deleted_at is null
      join observations o on o.sync_id = r.target_id and o.deleted_at is null
-     where r.judgment_status = 'pending' and r.superseded_at is null and n.${mine}
-     order by substr(r.created_at,1,19) desc, r.id desc limit 1`,
+     where r.judgment_status = 'pending' and r.superseded_at is null and ${all ? "1" : `n.${mine}`}
+     order by substr(r.created_at,1,19) desc, r.id desc limit ${all ? Math.trunc(limit) : 1}`,
   );
   const [today] = await query<{ n: number }>(
     db,
@@ -151,23 +157,41 @@ export async function readFeed(db: string, cwd: string, limit = 100): Promise<Sn
      where ${mine} and deleted_at is null
        and created_at >= datetime('now','localtime','start of day','utc')`,
   );
+  const events: FeedEvent[] = rows.map((r) => ({
+    id: r.id,
+    kind: r.kind,
+    project: r.project ?? "",
+    at: parseUtc(r.at) ?? 0,
+    title: r.title ?? "",
+    type: r.type,
+    topic: r.topic ?? "",
+    revision: r.revision,
+    snippet: r.snippet,
+    sessionId: r.session_id,
+    sessionStarted: parseUtc(r.started_at),
+    sessionEnded: parseUtc(r.ended_at),
+  }));
+  const newest = pending[0];
+  const conflict: Conflict | null = newest
+    ? {
+        total: newest.total, at: parseUtc(newest.at) ?? 0, relation: newest.relation, confidence: newest.confidence,
+        topic: newest.topic ?? "", title: newest.title, type: newest.type,
+        oldId: newest.oldId, oldTitle: newest.oldTitle, oldType: newest.oldType,
+      }
+    : null;
+  if (!all) return { project, savedToday: today.n, conflict, events };
+  // All projects pins nothing: every pending conflict is a line of the log, outside the event cap.
+  const conflicts = pending.map((c): FeedEvent => ({
+    id: `c:${c.relationId}`, kind: "conflict", project: c.project ?? "", at: parseUtc(c.at) ?? 0, title: c.title ?? "",
+    type: c.type ?? "", topic: c.topic ?? "", revision: 0, snippet: c.snippet ?? "", sessionId: c.sessionId,
+    sessionStarted: null, sessionEnded: null,
+  }));
   return {
     project,
     savedToday: today.n,
-    conflict: conflict ? { ...conflict, at: parseUtc(conflict.at) ?? 0, topic: conflict.topic ?? "" } : null,
-    events: rows.map((r) => ({
-      id: r.id,
-      kind: r.kind,
-      at: parseUtc(r.at) ?? 0,
-      title: r.title ?? "",
-      type: r.type,
-      topic: r.topic ?? "",
-      revision: r.revision,
-      snippet: r.snippet,
-      sessionId: r.session_id,
-      sessionStarted: parseUtc(r.started_at),
-      sessionEnded: parseUtc(r.ended_at),
-    })),
+    conflict,
+    events: [...conflicts, ...events].sort((a, b) => b.at - a.at), // stable: a conflict leads its second
+    all: { workspace, older: (rows[0]?.total ?? 0) - rows.length },
   };
 }
 
@@ -177,12 +201,16 @@ type DetailRow = {
   sessionId: string; directory: string | null; body: string | null;
 };
 
-const DETAIL_SQL: Record<string, (key: string) => string> = {
-  o: (key) => `select case when deleted_at is not null then 'deleted' when revision_count > 1 then 'updated' else 'saved' end as kind,
+const observationSql = (where: string) => `select case when deleted_at is not null then 'deleted' when revision_count > 1 then 'updated' else 'saved' end as kind,
       coalesce(deleted_at, case when revision_count > 1 then updated_at else created_at end) as at, created_at as created,
       cast(id as text) as recordId, title, type, topic_key as topic, scope, project, revision_count as revision,
       session_id as sessionId, '' as directory, content as body
-    from observations where id = ${quote(key)}`,
+    from observations where ${where}`;
+
+const DETAIL_SQL: Record<string, (key: string) => string> = {
+  o: (key) => observationSql(`id = ${quote(key)}`),
+  // A conflict opens the newer memory of the pair.
+  c: (key) => observationSql(`deleted_at is null and sync_id = (select source_id from memory_relations where id = ${quote(key)})`),
   p: (key) => `select 'prompt' as kind, created_at as at, null as created, cast(id as text) as recordId, '' as title,
       '' as type, '' as topic, '' as scope, project, 0 as revision, session_id as sessionId, '' as directory, content as body
     from user_prompts where id = ${quote(key)}`,
@@ -199,7 +227,7 @@ export async function readDetail(db: string, id: string): Promise<Detail | null>
   const [row] = await query<DetailRow>(db, DETAIL_SQL[id[0]](id.slice(2)));
   if (!row) return null;
   let previous: Detail["previous"] = null;
-  if (id[0] === "o" && row.revision > 1) {
+  if ((id[0] === "o" || id[0] === "c") && row.revision > 1) {
     // History is a nicety: the memory stays readable without it.
     [previous = null] = await query<NonNullable<Detail["previous"]>>(
       db,

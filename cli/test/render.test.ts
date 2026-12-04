@@ -6,7 +6,7 @@ import { displayOrder, maxScroll, render, textWidth, type View } from "../src/re
 
 const now = Date.UTC(2026, 11, 4, 15);
 const event = (id: number | string, over: Partial<FeedEvent> = {}): FeedEvent => ({
-  id: String(id), kind: "saved", at: now - 18_000, title: `Title ${id}`, type: "decision", topic: "arch/live-feed",
+  id: String(id), kind: "saved", project: "herdr-engram", at: now - 18_000, title: `Title ${id}`, type: "decision", topic: "arch/live-feed",
   revision: 1, snippet: "snippet text", sessionId: "4f2a9999", sessionStarted: now - 360_000, sessionEnded: null, ...over,
 });
 const events = [
@@ -25,7 +25,7 @@ test("cards grouped by session, with the mockup's glyphs, sections and footer", 
     "scope herdr-engram", "grouped by session", "12 saved today", "Now", "Last hour",
     "┌ session 4f2a  live  6m", "┌ session 9c1e  ended  58m long",
     "● saved    Title 4", "◐ updated  Title 2", "○ deleted  Title 3",
-    "decision  arch/live-feed  rev 3", '"snippet text"', "↑↓  move   enter  open   q  close",
+    "decision  arch/live-feed  rev 3", '"snippet text"', "a for all projects", "↑↓  move   enter  open   a  all projects   q  close",
   ]) assert.ok(out.includes(expected), expected);
   assert.match(out, /Title 4 +18s/);
   assert.ok(out.indexOf("Title 2") < out.indexOf("Title 3"), "same session stays in one card");
@@ -171,4 +171,30 @@ test("prompt, session, deleted, loading and gone states", () => {
   assert.match(text(opened({}, { ...detail, kind: "deleted" })), /○ deleted[^]*deleted 2026/);
   assert.match(text(view({ open: { detail: undefined, scroll: 0 } })), /Reading engram/);
   assert.match(text(opened({}, null)), /no longer in engram/);
+});
+
+test("all projects renders the mockup's one-line log with a project column", () => {
+  const rows = [
+    event("c", { kind: "conflict", title: "Watch the WAL file" }),
+    event("a", { project: "a-very-long-project-name", at: now - 60_000, sessionId: "x" }),
+    event("p", { kind: "prompt", project: "api-gateway", title: "why 429s?", at: now - 120_000 }),
+    event("e", { kind: "ended", project: "dotfiles", title: "Moved nvm", at: now - 61 * 60_000 }),
+  ];
+  const snapshot = { project: "all projects", savedToday: 16, events: rows, conflict, all: { workspace: "herdr-engram", older: 38 } };
+  const v = view({ snapshot, width: 70, now: now + 1000 });
+  const out = text(v);
+  for (const expected of [
+    "scope all projects  a for herdr-engram", "newest first, one line each", "16 saved today  1 pending",
+    " age  kind       project      title",
+    " 19s ◆ conflict herdr-engram Watch the WAL file",
+    "  1m ● saved    a-very-long… Title a",
+    '  2m › prompt   api-gateway  "why 429s?"',
+    " ── 14:00 UTC ───", "  1h ▪ ended    dotfiles     \"Moved nvm\"", "… 38 older events", "a  this project",
+  ]) assert.ok(out.includes(expected), expected);
+  assert.doesNotMatch(out, /┏|┌ session/);
+  assert.deepEqual(displayOrder(rows, true), ["c", "a", "p", "e"]);
+  for (const line of render({ ...v, width: 24 })) assert.ok(textWidth(strip(line)) <= 24);
+  const evil = { ...snapshot, events: [event(1, { project: "p\x1b[2J" })], all: { workspace: "w\x1b[2J", older: 0 } };
+  assert.doesNotMatch(render(view({ snapshot: evil })).join(""), /\x1b\[2J/);
+  assert.match(text(view({ snapshot: { ...snapshot, all: { workspace: null, older: 0 } } })), /a for this project/);
 });
