@@ -327,7 +327,7 @@ export function render(view: View): string[] {
   } else if (!error) content = [{ spans: [[" Reading engram…", DIM]] }];
   if (error) header.push(...wrap(clean(error), width - 2).map((t): Line => ({ spans: [[` ${t}`, CORAL]] })));
   header.push({ spans: [] });
-  if (all) header.push({ spans: [[` age  ${"kind".padEnd(11)}${column("project")}title`, DIM]] });
+  if (all) header.push({ spans: [[` age  ${"kind".padEnd(10)}${column("project")}title`, DIM]] });
   else if (snapshot?.project && snapshot.conflict)
     header.push(...conflictCard(snapshot.conflict, now, width, height < 18), { spans: [] });
 
