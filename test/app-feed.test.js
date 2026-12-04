@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, NOW, HOME } from "../fixtures/app-engram.js";
-import { loadFeed, loadDetail, resolveProject, sqliteArgs, feedSql, explain, parseTime, age } from "../app/feed.js";
+import { loadFeed, loadDetail, resolveProject, sqliteArgs, feedSql, explain, parseTime, age, markdown } from "../app/feed.js";
 
 const dir = mkdtempSync(join(tmpdir(), "engram-app-"));
 const db = fixture(dir);
@@ -150,4 +150,8 @@ test("a database without revision history still shows the memory", async () => {
   const d = await loadDetail(async (sql) => execFileSync("sqlite3", sqliteArgs(path, sql), { encoding: "utf8", stdio: "pipe" }), { entity: "observation", key: "o2" });
   assert.equal(d.revision, null);
   assert.match(d.body, /add a timeout/);
+});
+
+test("no remote image survives repeated bangs", () => {
+  assert.equal(markdown("!![x](http://t.invalid/p.png) !!![y](u)"), "[x](http://t.invalid/p.png) [y](u)");
 });

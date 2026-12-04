@@ -190,7 +190,7 @@ function changed(now, before) {
 
 const utc = (s) => (s ? `${s.slice(0, 19).replace("T", " ")} UTC` : null);
 // Memory text is untrusted: an image would make the app fetch its URL just by opening it.
-const markdown = (s) => String(s ?? "").replaceAll("![", "[");
+export const markdown = (s) => String(s ?? "").replace(/!+\[/g, "[");
 
 /** Record -> what the detail view draws. */
 export function buildDetail(entity, r, before = null) {
