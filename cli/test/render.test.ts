@@ -185,7 +185,7 @@ test("all projects renders the mockup's one-line log with a project column", () 
   const out = text(v);
   for (const expected of [
     "scope all projects  a for herdr-engram", "newest first, one line each", "16 saved today  1 pending",
-    " age  kind       project      title",
+    " age  kind      project      title",
     " 19s ◆ conflict herdr-engram Watch the WAL file",
     "  1m ● saved    a-very-long… Title a",
     '  2m › prompt   api-gateway  "why 429s?"',
