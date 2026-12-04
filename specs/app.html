@@ -73,13 +73,14 @@
   .card { display: flex; gap: 9px; padding: 8px 10px; background: var(--raise); border: 1px solid var(--line-soft); border-radius: 7px; }
   .card.sel { border-color: #5d606a; }
   .card.pending { border-color: #5a3429; }
+  .sess .dotp { width: 7px; height: 7px; border-radius: 4px; flex: none; }
   .card .dot { width: 8px; height: 8px; border-radius: 4px; margin-top: 5px; flex: none; }
   .card .dot.half { background: linear-gradient(90deg, var(--obs) 50%, transparent 50%); border: 1.5px solid var(--obs); box-sizing: border-box; }
   .card .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .card .l1 { display: flex; gap: 6px; align-items: baseline; }
   .card .kind { font-size: 12px; flex: none; }
   .card .title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .card .when { margin-left: auto; color: var(--faint); font-size: 12px; flex: none; padding-left: 6px; }
+  .card .when { margin-left: auto; color: var(--muted); font-size: 12px; flex: none; padding-left: 6px; }
   .card .l2 { color: var(--muted); font-size: 12px; display: flex; gap: 10px; }
   .card .l2 code { font: 11.5px var(--mono); color: #b5b8bf; }
   .card .l3 { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -212,7 +213,7 @@
     </div>
     <div class="counts"><div><b>12</b><span>Saved</span></div><div><b>4</b><span>Updated</span></div><div><b>7</b><span>Prompts</span></div><div><b>2</b><span>Sessions</span></div><div class="hot"><b>1</b><span>Conflicts</span></div></div>
     <div class="label">Now</div>
-    <div class="sess"><span class="dotp bg-ses" style="width:7px;height:7px;border-radius:4px"></span><span class="agent">claude-code</span><span class="smeta">session 4f2a, started 6m ago</span><span class="live" style="margin-left:auto">live</span></div>
+    <div class="sess"><span class="dotp bg-ses"></span><span class="agent">claude-code</span><span class="smeta">session 4f2a, started 6m ago</span><span class="live" style="margin-left:auto">live</span></div>
     <div class="rail">
       <div class="card sel"><span class="dot bg-obs"></span><div class="body">
         <div class="l1"><span class="kind k-obs">Saved</span><span class="title">Watch the WAL file, don't poll</span><span class="when">18s</span></div>
@@ -228,7 +229,7 @@
       </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
     </div>
     <div class="label">Last hour</div>
-    <div class="sess"><span class="dotp " style="width:7px;height:7px;border-radius:4px;border:1.5px solid var(--session)"></span><span class="agent">opencode</span><span class="smeta">session 9c1e, ended 41m ago</span></div>
+    <div class="sess"><span class="dotp" style="border:1.5px solid var(--session)"></span><span class="agent">opencode</span><span class="smeta">session 9c1e, ended 41m ago</span></div>
     <div class="rail end">
       <div class="card"><span class="dot bg-ses" style="border-radius:2px"></span><div class="body">
         <div class="l1"><span class="kind k-ses">Ended</span><span class="title" style="font-weight:400">Mapped engram schema, drafted token</span><span class="when">41m</span></div>
@@ -256,7 +257,7 @@
     </div>
     <div class="counts"><div><b>16</b><span>Saved</span></div><div><b>5</b><span>Updated</span></div><div><b>9</b><span>Prompts</span></div><div><b>3</b><span>Sessions</span></div><div class="hot"><b>1</b><span>Conflicts</span></div></div>
     <div class="label">Now</div>
-    <div class="sess"><span class="dotp bg-ses" style="width:7px;height:7px;border-radius:4px"></span><span class="agent">claude-code</span><span class="smeta"></span><span class="live">live</span><span class="proj">herdr-engram</span></div>
+    <div class="sess"><span class="dotp bg-ses"></span><span class="agent">claude-code</span><span class="smeta"></span><span class="live">live</span><span class="proj">herdr-engram</span></div>
     <div class="rail">
       <div class="card pending sel"><span class="dot bg-cf"></span><div class="body">
         <div class="l1"><span class="kind k-cf">Conflict</span><span class="title">Watch the WAL file, don't poll</span><span class="when">18s</span></div>
@@ -264,7 +265,7 @@
       </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
       <div class="more">4 more in this session</div>
     </div>
-    <div class="sess"><span class="dotp bg-ses" style="width:7px;height:7px;border-radius:4px"></span><span class="agent">codex</span><span class="smeta"></span><span class="live">live</span><span class="proj">api-gateway</span></div>
+    <div class="sess"><span class="dotp bg-ses"></span><span class="agent">codex</span><span class="smeta"></span><span class="live">live</span><span class="proj">api-gateway</span></div>
     <div class="rail">
       <div class="card"><span class="dot bg-obs"></span><div class="body">
         <div class="l1"><span class="kind k-obs">Saved</span><span class="title">Rate limits live in Redis</span><span class="when">1m</span></div>
@@ -276,7 +277,7 @@
       </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
     </div>
     <div class="label">Last hour</div>
-    <div class="sess"><span class="dotp " style="width:7px;height:7px;border-radius:4px;border:1.5px solid var(--session)"></span><span class="agent">claude-code</span><span class="smeta">ended 33m ago</span><span class="proj">dotfiles</span></div>
+    <div class="sess"><span class="dotp" style="border:1.5px solid var(--session)"></span><span class="agent">claude-code</span><span class="smeta">ended 33m ago</span><span class="proj">dotfiles</span></div>
     <div class="rail end">
       <div class="card"><span class="dot bg-obs"></span><div class="body">
         <div class="l1"><span class="kind k-obs">Saved</span><span class="title">zsh: lazy-load nvm</span><span class="when">35m</span></div>
