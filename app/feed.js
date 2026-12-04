@@ -98,7 +98,7 @@ function describe(e) {
   return { kind: "observation", label, title: line(e.title) || "(untitled)", meta, snippet: label === "Saved" ? line(e.content) : "" };
 }
 
-function syncState(sync) {
+export function syncState(sync) {
   if (!sync) return null;
   if (sync.failures > 0 || sync.lifecycle === "failing") return "failing";
   return sync.lifecycle === "degraded" ? "degraded" : "ok";

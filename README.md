@@ -64,6 +64,11 @@ time it sees it. Run the `cp` again to update; delete the folder to uninstall.
   `"cmd-alt-e": "engram.toggle"` (or any free key) under `"global"` in `~/.config/herdr-app/keys.json`.
 - Click a card (or the pinned conflict) to read the full memory behind it, with its metadata; sync and
   conflict status stay on top. **‹ Feed** goes back.
+- A toast appears once for each new pending conflict (any project; click it to open the block) and when
+  cloud sync turns degraded, failing or recovers. The Dock icon badge (macOS) counts pending conflicts,
+  plus 1 while sync is failing. This checks every 10 seconds, also while the window is hidden, as long as
+  the block is in the layout. Conflicts already pending on first run only count in the badge. herdr-app's
+  own toast shows just the first line of the text.
 - `×` hides the block. Bring it back with `herdr-app do layout.show '{"id":"<block id>"}'` (the id is in
   the layout file), or use the palette entry "engram: open the feed in a dialog".
 - It polls every 3 seconds, and not while the window is hidden. The database is only opened with
@@ -72,7 +77,7 @@ time it sees it. Run the `cp` again to update; delete the folder to uninstall.
 ### Test
 
 ```sh
-node --test test/
+node --test test/*.test.js
 ```
 
 ## Specs

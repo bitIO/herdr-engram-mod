@@ -2,13 +2,22 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { spaces, exec, home, theme, run, window, layout, props, closeOverlay, nextCommand, checking } from "herdr";
+import { spaces, exec, home, theme, run, window, layout, props, closeOverlay, nextCommand, checking, shared, setShared, notify, setBadge } from "herdr";
 import { loadFeed, loadDetail, sqliteArgs, explain, age } from "./feed.js";
+import { watch, WATCH_SQL } from "./watch.js";
 
 const VERSION = "v0.1.0";
 const COLOR = { observation: "#5fb0ae", session: "#6f9ee0", prompt: "#ab8ad8", conflict: "#ec7b5d" };
 const SYNC = { ok: "#82b48c", degraded: "#d9ae5f", failing: "#e0625b" };
 const ATTENTION = { border: "#ec7b5d66", bg: "#ec7b5d14" };
+
+const database = () => `${home()}/.engram/engram.db`;
+
+async function query(sql) {
+  const r = await exec("sqlite3", sqliteArgs(database(), sql), { timeout: 5000 });
+  if (r.code !== 0) throw new Error(r.stderr || `sqlite3 exited ${r.code}`);
+  return r.stdout;
+}
 
 const folder = () => spaces().find((s) => s.active)?.folder ?? null;
 
@@ -37,7 +46,12 @@ export default class Engram extends View {
     this.detail = null; // the opened event
     this.record = undefined; // its memory: undefined while reading, null when gone
     this.recordError = null;
+    this.watching = false;
+    this.badge = undefined; // unset: the app forgets the badge when it quits
     if (checking()) return;
+    // Toasts and the Dock badge matter most while the window is hidden, so this one never pauses.
+    cx.timer.every(10000, (cx) => this.announce(cx));
+    this.announce(cx);
     // engram has no push. Poll gently, and not at all while the window can't be seen.
     cx.timer.every(3000, (cx) => { if (window()?.visible !== false) this.refresh(cx); });
     this.refresh(cx);
@@ -45,6 +59,32 @@ export default class Engram extends View {
       for (;;) {
         if (await nextCommand() === "toggle") this.show(!this.all, cx);
         cx.notify();
+      }
+    });
+  }
+
+  announce(cx) {
+    if (this.watching) return;
+    this.watching = true;
+    cx.spawn(async () => {
+      try {
+        const raw = JSON.parse(await query(WATCH_SQL));
+        // No await from here on: copies share what was announced, so only one of them posts it.
+        const { next, toasts, retract, badge } = watch(shared("engram.watch") ?? null, raw, Date.now());
+        if (retract) try { closeOverlay(retract); } catch {} // already dismissed
+        const id = blockId(layout()?.root ?? layout());
+        const action = id ? { name: "layout.show", args: { id } } : { name: "mod.open", args: { name: "engram" } };
+        for (const { sticky, ...toast } of toasts) {
+          const posted = notify({ ...toast, action });
+          if (sticky) next.sync.toast = posted;
+        }
+        // Writing redraws every mod: only on change.
+        if (JSON.stringify(next) !== JSON.stringify(shared("engram.watch"))) setShared("engram.watch", next);
+        if (badge !== this.badge) setBadge((this.badge = badge));
+      } catch {
+        // The feed's own poll reports database trouble; keep the last badge.
+      } finally {
+        this.watching = false;
       }
     });
   }
@@ -70,12 +110,6 @@ export default class Engram extends View {
     if (this.busy) return;
     this.busy = true;
     cx.spawn(async (cx) => {
-      const db = `${home()}/.engram/engram.db`;
-      const query = async (sql) => {
-        const r = await exec("sqlite3", sqliteArgs(db, sql), { timeout: 5000 });
-        if (r.code !== 0) throw new Error(r.stderr || `sqlite3 exited ${r.code}`);
-        return r.stdout;
-      };
       let all, at, detail, feed = this.feed, error = null, record, recordError;
       try {
         // Read again if the scope or the space moved while sqlite was running.
@@ -87,7 +121,7 @@ export default class Engram extends View {
             feed = { ...(await loadFeed(query, { all, folder: at, home: home(), now: Date.now() })), all, folder: at };
             error = null;
           } catch (e) {
-            error = explain(String(e?.message ?? e), db);
+            error = explain(String(e?.message ?? e), database());
             // Keep the last good feed, but never one from another scope or folder.
             if (feed && (feed.all !== all || feed.folder !== at)) feed = null;
           }
@@ -97,7 +131,7 @@ export default class Engram extends View {
             try {
               record = await loadDetail(query, detail);
             } catch (e) {
-              recordError = explain(String(e?.message ?? e), db);
+              recordError = explain(String(e?.message ?? e), database());
             }
           }
         } while (all !== this.all || at !== folder() || detail !== this.detail);

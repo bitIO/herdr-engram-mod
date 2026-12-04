@@ -15,7 +15,8 @@ export function fixture(dir) {
       topic_key text, revision_count int, created_at text, updated_at text, deleted_at text);
     create table user_prompts(id integer primary key, sync_id text, session_id text, content text, project text, created_at text);
     create table memory_relations(sync_id text, source_id text, target_id text, relation text, reason text, confidence real, judgment_status text, superseded_at text, created_at text);
-    create table sync_state(target_key text, lifecycle text, consecutive_failures int, last_success_at text);
+    create table sync_state(target_key text, lifecycle text, consecutive_failures int, last_success_at text, last_error text, reason_message text);
+    create table sync_mutations(seq integer primary key, target_key text, acked_at text, disposition text);
     create table observation_versions(observation_id int, title text, content text, version int);
   `);
   const insert = (table, ...values) => db.prepare(`insert into ${table} values (${values.map(() => "?")})`).run(...values);
@@ -36,7 +37,12 @@ export function fixture(dir) {
   insert("memory_relations", "r1", "o1", "o3", "pending", null, 0.82, "pending", null, ago(18));
   insert("memory_relations", "r2", "o2", "o3", "related", null, 0.5, "judged", null, ago(18));
   insert("memory_relations", "r3", "o2", "o4", "pending", null, 0.5, "pending", null, ago(18));
-  insert("sync_state", "cloud", "degraded", 0, ago(3));
+  insert("sync_state", "cloud", "degraded", 0, ago(3), null, "projects are not enrolled");
+  insert("sync_mutations", 1, "cloud", null, "pending");
+  insert("sync_mutations", 2, "cloud", null, "pending");
+  insert("sync_mutations", 3, "cloud", ago(3), "pending");
+  insert("sync_mutations", 4, "cloud", null, "quarantined");
+  insert("sync_mutations", 5, "cloud:alpha", null, "pending");
   // What SQLITE_BUSY (o2, rowid 2) looked like before its revisions.
   insert("observation_versions", 2, "SQLITE_BUSY", "old text", 1);
   insert("observation_versions", 2, "SQLITE_BUSY", "retry on busy", 2);
