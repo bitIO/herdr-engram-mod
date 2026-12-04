@@ -67,6 +67,17 @@ test("sessions and prompts of the project join the feed in time order", async ()
   assert.equal(feed.conflict, null);
 });
 
+test("a fractional started_at sorts below a prompt from the same second", async () => {
+  const f = fixture();
+  f.session("s1", "app", "/w/app");
+  f.sql("update sessions set started_at = '2026-12-04 15:02:35.317928000'");
+  f.prompt("app", "s1", "first prompt");
+  f.sql("update user_prompts set created_at = '2026-12-04 15:02:35'");
+  const feed = await readFeed(f.db, "/w/app");
+  assert.ok(feed.project);
+  assert.deepEqual(feed.events.map((e) => e.kind), ["prompt", "started"]);
+});
+
 test("only pending conflicts of the project are reported: newest one plus the total", async () => {
   const f = fixture();
   f.session("s1", "app", "/w/app");

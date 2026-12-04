@@ -68,7 +68,7 @@ const within = (child: string, parent: string) => child === parent || child.star
 export async function resolveProject(db: string, cwd: string, home = homedir()): Promise<string | null> {
   const rows = await query<{ project: string; directory: string }>(
     db,
-    "select project, directory, max(started_at) as last from sessions where project <> '' and directory <> '' group by project, directory order by last desc",
+    "select project, directory, max(substr(started_at,1,19)) as last from sessions where project <> '' and directory <> '' group by project, directory order by last desc",
   );
   // $HOME and / contain everything, so they only ever match exactly.
   const broad = (dir: string) => dir === home || dir === "";
@@ -93,6 +93,7 @@ export async function readFeed(db: string, cwd: string, limit = 100): Promise<Sn
   const project = await resolveProject(db, cwd);
   if (project === null) return { project: null, cwd };
   const mine = `project = ${quote(project)}`;
+  // Compare to the second: only some engram timestamps carry a fraction.
   // rank and seq break same-second ties: a session ends after, and starts before, what happened in it.
   const rows = await query<Row>(
     db,
@@ -114,7 +115,7 @@ export async function readFeed(db: string, cwd: string, limit = 100): Promise<Sn
      )
      select f.kind, f.id, f.at, f.title, f.type, f.topic, f.revision, f.snippet, f.session_id, s.started_at, s.ended_at
      from feed f left join sessions s on s.id = f.session_id
-     order by f.at desc, f.rank desc, f.seq desc limit ${Math.trunc(limit)}`,
+     order by substr(f.at,1,19) desc, f.rank desc, f.seq desc limit ${Math.trunc(limit)}`,
   );
   const [conflict] = await query<ConflictRow>(
     db,
@@ -124,7 +125,7 @@ export async function readFeed(db: string, cwd: string, limit = 100): Promise<Sn
      join observations n on n.sync_id = r.source_id and n.deleted_at is null
      join observations o on o.sync_id = r.target_id and o.deleted_at is null
      where r.judgment_status = 'pending' and r.superseded_at is null and n.${mine}
-     order by r.created_at desc, r.id desc limit 1`,
+     order by substr(r.created_at,1,19) desc, r.id desc limit 1`,
   );
   const [today] = await query<{ n: number }>(
     db,
