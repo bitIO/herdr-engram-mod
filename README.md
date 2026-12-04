@@ -70,7 +70,7 @@ time it sees it. Run the `cp` again to update; delete the folder to uninstall.
 ### Test
 
 ```sh
-cd app && node --test
+node --test test/
 ```
 
 ## Specs
