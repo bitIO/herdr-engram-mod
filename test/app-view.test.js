@@ -33,11 +33,11 @@ const dir = mkdtempSync(join(tmpdir(), "engram-view-"));
 process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 const db = fixture(dir);
 const calls = [], timers = [], commands = [];
-let visible = true;
+let visible = true, space = `${HOME}/dev/alpha`;
 globalThis.fake = {
   element,
   herdr: {
-    spaces: () => [{ active: true, folder: `${HOME}/dev/alpha` }],
+    spaces: () => [{ active: true, folder: space }],
     // Same arguments the mod builds, pointed at the fixture instead of ~/.engram.
     exec: async (cmd, args) => {
       calls.push({ cmd, args });
@@ -61,7 +61,7 @@ registerHooks({
   load: (url, context, next) => {
     if (url === "fake:herdr") return stub(herdr);
     if (url === "fake:gpui-kit") return stub("export class View {} export const div = () => globalThis.fake.element(); export const svg = div;");
-    if (url === "fake:gpui-base") return stub("export const h_flex = () => globalThis.fake.element(); export const v_flex = h_flex;");
+    if (url === "fake:gpui-base") return stub("export const h_flex = () => globalThis.fake.element(); export const v_flex = h_flex; export const TextView = { markdown: (id, source) => globalThis.fake.element().child(source) };");
     return next(url, context);
   },
 });
@@ -103,4 +103,38 @@ test("the block shows the feed, toggles scope, polls gently and closes", async (
   assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
   find(view.render(cx), "close").handlers.click({}, cx);
   assert.deepEqual(calls.at(-1), { run: "layout.hide", args: { id: "b7" } });
+});
+
+test("a card opens the memory behind it, with status pinned, and back returns to the feed", async () => {
+  visible = true;
+  const view = new Engram();
+  view.init(null, cx);
+  await settle();
+  find(view.render(cx), "observation:update:o2").handlers.click({}, cx);
+  await settle();
+  let screen = text(view.render(cx));
+  for (const part of ["Sync degraded", "pushed 3s ago", "1 conflict waiting for judgment", "‹ Feed", "Observation #2", "SQLITE_BUSY", "Updated", "4m ago", "alpha, project scope", "**Fix**: add a timeout", "Rev 2 → 3"]) {
+    assert.ok(screen.includes(part), part);
+  }
+  assert.ok(!screen.includes("NOW"));
+
+  find(view.render(cx), "back").handlers.click({}, cx);
+  assert.ok(text(view.render(cx)).includes("NOW"));
+
+  find(view.render(cx), "attention").handlers.click({}, cx);
+  await settle();
+  screen = text(view.render(cx));
+  for (const part of ["Watch the WAL", "0.82", "possible conflict", "Token overflow"]) assert.ok(screen.includes(part), part);
+
+  space = `${HOME}/dev/beta`; // another space: the next poll leaves the detail
+  timers.at(-1).f(cx);
+  await settle();
+  assert.ok(!text(view.render(cx)).includes("‹ Feed"));
+  find(view.render(cx), "observation:save:o5").handlers.click({}, cx);
+  await settle();
+  view.show(true, cx); // changing scope leaves the detail
+  await settle();
+  assert.ok(text(view.render(cx)).includes("all projects"));
+  assert.ok(!text(view.render(cx)).includes("‹ Feed"));
+  assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
 });

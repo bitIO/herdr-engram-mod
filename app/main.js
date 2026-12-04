@@ -1,9 +1,9 @@
 // engram: the live memory feed beside your agents. Read-only.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, TextView } from "gpui-base";
 import { spaces, exec, home, theme, run, window, layout, props, closeOverlay, nextCommand, checking } from "herdr";
-import { loadFeed, sqliteArgs, explain } from "./feed.js";
+import { loadFeed, loadDetail, sqliteArgs, explain, age } from "./feed.js";
 
 const VERSION = "v0.1.0";
 const COLOR = { observation: "#5fb0ae", session: "#6f9ee0", prompt: "#ab8ad8", conflict: "#ec7b5d" };
@@ -34,6 +34,9 @@ export default class Engram extends View {
     this.feed = null;
     this.error = null;
     this.busy = false;
+    this.detail = null; // the opened event
+    this.record = undefined; // its memory: undefined while reading, null when gone
+    this.recordError = null;
     if (checking()) return;
     // engram has no push. Poll gently, and not at all while the window can't be seen.
     cx.timer.every(3000, (cx) => { if (window()?.visible !== false) this.refresh(cx); });
@@ -50,8 +53,17 @@ export default class Engram extends View {
     if (this.all === all) return;
     this.all = all;
     this.feed = null;
+    this.detail = null;
     cx.notify();
     this.refresh(cx);
+  }
+
+  open(event, cx) {
+    this.detail = event;
+    this.record = undefined;
+    this.recordError = null;
+    cx.notify();
+    if (event) this.refresh(cx);
   }
 
   refresh(cx) {
@@ -64,12 +76,13 @@ export default class Engram extends View {
         if (r.code !== 0) throw new Error(r.stderr || `sqlite3 exited ${r.code}`);
         return r.stdout;
       };
-      let all, at, feed = this.feed, error = null;
+      let all, at, detail, feed = this.feed, error = null, record, recordError;
       try {
         // Read again if the scope or the space moved while sqlite was running.
         do {
           all = this.all;
           at = folder();
+          detail = this.detail;
           try {
             feed = { ...(await loadFeed(query, { all, folder: at, home: home(), now: Date.now() })), all, folder: at };
             error = null;
@@ -78,14 +91,28 @@ export default class Engram extends View {
             // Keep the last good feed, but never one from another scope or folder.
             if (feed && (feed.all !== all || feed.folder !== at)) feed = null;
           }
-        } while (all !== this.all || at !== folder());
+          record = this.record;
+          recordError = null;
+          if (detail) {
+            try {
+              record = await loadDetail(query, detail);
+            } catch (e) {
+              recordError = explain(String(e?.message ?? e), db);
+            }
+          }
+        } while (all !== this.all || at !== folder() || detail !== this.detail);
       } finally {
         this.busy = false;
       }
       // Every redraw repaints the whole window: only when something visible changed.
-      if (JSON.stringify([feed, error]) === JSON.stringify([this.feed, this.error])) return;
+      // An event opened from one space's feed doesn't belong to another's.
+      const moved = Boolean(detail && !all && this.feed && this.feed.folder !== at);
+      if (!moved && JSON.stringify([feed, error, record, recordError]) === JSON.stringify([this.feed, this.error, this.record, this.recordError])) return;
       this.feed = feed;
       this.error = error;
+      this.record = record;
+      this.recordError = recordError;
+      if (moved) this.detail = null;
       cx.notify();
     });
   }
@@ -118,7 +145,8 @@ export default class Engram extends View {
     const side = (label, text, color) => h_flex().gap(8).text_size(12.5)
       .child(div().w(26).text_color(t.muted).child(label))
       .child(div().flex_1().min_w(0).truncate().text_color(color).child(text));
-    return v_flex().mx(14).mt(12).px(12).py(10).gap(4).rounded(8).border(1).border_color(ATTENTION.border).bg(ATTENTION.bg)
+    return v_flex().id("attention").cursor_pointer().on_click((_e, cx) => this.open(c, cx))
+      .mx(14).mt(12).px(12).py(10).gap(4).rounded(8).border(1).border_color(ATTENTION.border).bg(ATTENTION.bg)
       .child(h_flex().gap(8).items_center()
         .child(div().text_color(COLOR.conflict).child("◆"))
         .child(div().font_semibold().text_size(14).child(`${list.length} ${list.length === 1 ? "conflict" : "conflicts"} waiting for judgment`)))
@@ -146,7 +174,8 @@ export default class Engram extends View {
     const meta = e.kind === "conflict"
       ? [`${e.relation ?? "conflicts with"}? ${e.old}`, e.confidence === null ? null : e.confidence.toFixed(2)].filter(Boolean)
       : e.meta ?? [];
-    return h_flex().gap(9).items_start().px(10).py(8).rounded(7).bg(t.raised).border(1).border_color(e.kind === "conflict" ? ATTENTION.border : t.border)
+    return h_flex().id(e.id).cursor_pointer().hover((s) => s.border_color(t.muted)).on_click((_e, cx) => this.open(e, cx))
+      .gap(9).items_start().px(10).py(8).rounded(7).bg(t.raised).border(1).border_color(e.kind === "conflict" ? ATTENTION.border : t.border)
       .child(e.label === "Updated" ? dot.border(2).border_color(color) : dot.bg(color))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().gap(6)
@@ -154,7 +183,8 @@ export default class Engram extends View {
           .child(div().flex_1().min_w(0).truncate().when(e.kind === "observation" || e.kind === "conflict", (el) => el.font_semibold()).child(e.title))
           .child(div().text_size(12).text_color(t.muted).child(e.when)))
         .when(meta.length > 0, (el) => el.child(h_flex().gap(10).text_size(12).text_color(t.muted).children(meta.map((m) => div().min_w(0).truncate().child(m)))))
-        .when(Boolean(e.snippet), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(e.snippet))));
+        .when(Boolean(e.snippet), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(e.snippet))))
+      .child(div().self_center().text_color(t.muted).child("›"));
   }
 
   session(t, s) {
@@ -191,6 +221,54 @@ export default class Engram extends View {
     return list;
   }
 
+  /** Sync and conflict status, pinned above an opened event. */
+  status(t) {
+    const m = this.feed?.model;
+    if (!m) return div();
+    const n = m.counts.Conflicts;
+    return v_flex()
+      .child(h_flex().px(14).pt(9).gap(6).text_size(12).text_color(t.muted)
+        .when(Boolean(m.sync), (el) => el.child(div().text_color(SYNC[m.sync]).child(`Sync ${m.sync}`)))
+        .when(Boolean(m.pushed), (el) => el.child(`pushed ${m.pushed} ago`))
+        .child(div().flex_1())
+        .when(m.live > 0, (el) => el.child(div().text_color(COLOR.session).child(`▸ ${m.live} live`))))
+      .when(n > 0, (el) => el.child(h_flex().mx(14).mt(10).px(10).py(6).gap(8).rounded(6).border(1).border_color(ATTENTION.border).bg(ATTENTION.bg).text_size(12)
+        .child(div().text_color(COLOR.conflict).child("◆"))
+        .child(`${n} ${n === 1 ? "conflict" : "conflicts"} waiting for judgment`)));
+  }
+
+  opened(t) {
+    const e = this.detail, d = this.record;
+    const back = h_flex().mt(10).px(14).py(8).gap(8).border_t(1).border_color(t.border).text_size(12).text_color(t.muted)
+      .child(div().id("back").cursor_pointer().hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => this.open(null, cx)).child("‹ Feed"))
+      .child(div().flex_1())
+      .child(d?.ref ?? "");
+    const list = this.recordError ? [this.message(t, this.recordError)] : [];
+    const body = () => v_flex().id(`engram-detail-${e.id}`).flex_1().min_h(0).overflow_y_scrollbar().children(list);
+    if (!d) {
+      if (!this.recordError) list.push(this.message(t, d === null ? "This memory is no longer in engram." : "Reading engram…"));
+      return [back, body()];
+    }
+    const row = (label, value) => h_flex().gap(8).items_start()
+      .child(div().w(70).text_color(t.muted).child(label))
+      .child(div().flex_1().min_w(0).child(value));
+    const text = (id, source) => div().px(14).py(12).border_t(1).border_color(t.border)
+      .child(TextView.markdown(id, source).raw_html(false).selectable(true));
+    const dot = div().size(8).mt(6).rounded(e.kind === "session" ? 2 : 4);
+    list.push(h_flex().px(14).pt(4).pb(10).gap(9).items_start()
+        .child(e.label === "Updated" ? dot.border(2).border_color(COLOR[e.kind]) : dot.bg(COLOR[e.kind]))
+        .child(div().flex_1().min_w(0).text_size(16).font_semibold().child(d.title)),
+      v_flex().px(14).pb(12).gap(4).text_size(12)
+        .child(row("Event", h_flex().gap(4).child(div().text_color(COLOR[e.kind]).child(e.label)).child(`${age(Date.now() - e.time)} ago`)))
+        .children(d.rows.map(([label, value]) => row(label, value))),
+      text("engram-content", d.body));
+    if (d.other) list.push(div().px(14).pt(10).pb(2).border_t(1).border_color(t.border).font_semibold().child(d.other.label), text("engram-other", d.other.body));
+    if (d.revision) list.push(h_flex().mx(14).mb(14).px(10).py(8).gap(8).items_start().rounded(6).border(1).border_color(t.border).text_size(12)
+      .child(div().text_color(t.muted).child(d.revision.label))
+      .child(div().flex_1().min_w(0).text_color(SYNC.ok).child(d.revision.text)));
+    return [back, body()];
+  }
+
   footer(t) {
     const m = this.feed?.model;
     return h_flex().px(14).py(9).gap(8).border_t(1).border_color(t.border).text_size(12).text_color(t.muted)
@@ -201,8 +279,9 @@ export default class Engram extends View {
 
   render() {
     const t = theme();
-    return v_flex().size_full().bg(t.chrome).text_color(t.foreground).text_size(13)
-      .child(this.header(t))
+    const root = v_flex().size_full().bg(t.chrome).text_color(t.foreground).text_size(13).child(this.header(t));
+    if (this.detail) return root.child(this.status(t)).children(this.opened(t));
+    return root
       .child(this.tabs(t))
       .child(v_flex().id("engram-body").flex_1().min_h(0).overflow_y_scrollbar().children(this.content(t)))
       .child(this.footer(t));

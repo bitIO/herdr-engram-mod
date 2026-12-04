@@ -62,6 +62,8 @@ time it sees it. Run the `cp` again to update; delete the folder to uninstall.
 - The feed follows the active space's folder. **Project / All** in the block switches scope, as does
   the palette entry "engram: toggle project / all projects". To bind a key, add
   `"cmd-alt-e": "engram.toggle"` (or any free key) under `"global"` in `~/.config/herdr-app/keys.json`.
+- Click a card (or the pinned conflict) to read the full memory behind it, with its metadata; sync and
+  conflict status stay on top. **‹ Feed** goes back.
 - `×` hides the block. Bring it back with `herdr-app do layout.show '{"id":"<block id>"}'` (the id is in
   the layout file), or use the palette entry "engram: open the feed in a dialog".
 - It polls every 3 seconds, and not while the window is hidden. The database is only opened with

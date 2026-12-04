@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, NOW, HOME } from "../fixtures/app-engram.js";
-import { loadFeed, resolveProject, sqliteArgs, feedSql, explain, parseTime, age } from "../app/feed.js";
+import { loadFeed, loadDetail, resolveProject, sqliteArgs, feedSql, explain, parseTime, age, markdown } from "../app/feed.js";
 
 const dir = mkdtempSync(join(tmpdir(), "engram-app-"));
 const db = fixture(dir);
@@ -63,7 +63,7 @@ test("all projects: a pending conflict is never cut by the card or session caps"
   execFileSync("sqlite3", [path, `
     update memory_relations set created_at = '2026-12-04 11:00:00' where sync_id = 'r1';
     with recursive n(i) as (select 1 union all select i + 1 from n where i < 30)
-    insert into user_prompts select 'busy' || i, 'busy-' || i, 'hi', 'beta', '2026-12-04 11:59:59' from n;
+    insert into user_prompts select null, 'busy' || i, 'busy-' || i, 'hi', 'beta', '2026-12-04 11:59:59' from n;
   `]);
   const read = async (sql) => execFileSync("sqlite3", sqliteArgs(path, sql), { encoding: "utf8" });
   const { model } = await loadFeed(read, { all: true, home: HOME, now: NOW });
@@ -116,4 +116,42 @@ test("engram timestamps are UTC, with or without fractions", () => {
   assert.equal(parseTime("2026-12-04 12:00:00"), NOW);
   assert.equal(parseTime("2026-12-04 12:00:00.000000123"), NOW);
   assert.deepEqual([5_000, 120_000, 7_200_000, 172_800_000].map(age), ["5s", "2m", "2h", "2d"]);
+});
+
+test("every feed event, and the pinned conflict, resolves to its full record", async () => {
+  const { model } = await load();
+  for (const e of [...events(model), ...model.attention]) assert.ok(await loadDetail(query, e), e.id);
+  assert.deepEqual([model.pushed, model.live], ["3s", 1]);
+});
+
+test("observation detail: full content, metadata, what the revision added, no remote images", async () => {
+  const d = await loadDetail(query, { entity: "observation", key: "o2" });
+  assert.equal(d.ref, "Observation #2");
+  assert.equal(d.body, "retry on busy\n**Fix**: add a timeout\n[x](http://tracker.invalid/p.png)");
+  assert.deepEqual(d.rows, [["Type", "decision"], ["Topic", "arch/feed"], ["Project", "alpha, project scope"], ["Saved", "2026-12-04 11:56:00 UTC"], ["Created", "2026-12-04 11:55:00 UTC"], ["Revision", "3"]]);
+  assert.deepEqual(d.revision, { label: "Rev 2 → 3", text: "Added: Fix: add a timeout" });
+});
+
+test("prompt, session, conflict and deleted details; gone and hostile keys are null", async () => {
+  const get = (entity, key) => loadDetail(query, { entity, key });
+  assert.equal((await get("prompt", "p1")).body, "show conflicts first");
+  assert.equal((await get("session", "done-1")).body, "Mapped schema");
+  const conflict = await get("conflict", "r1");
+  assert.equal(conflict.body, "**What**:\nwatch the WAL");
+  assert.match(conflict.other.label, /Token overflow/);
+  assert.ok((await get("observation", "o4")).rows.some(([label]) => label === "Deleted"));
+  assert.equal(await get("observation", "nope"), null);
+  assert.equal(await get("observation", "x' or '1'='1"), null);
+});
+
+test("a database without revision history still shows the memory", async () => {
+  const path = fixture(mkdtempSync(join(dir, "old-")));
+  execFileSync("sqlite3", [path, "drop table observation_versions"]);
+  const d = await loadDetail(async (sql) => execFileSync("sqlite3", sqliteArgs(path, sql), { encoding: "utf8", stdio: "pipe" }), { entity: "observation", key: "o2" });
+  assert.equal(d.revision, null);
+  assert.match(d.body, /add a timeout/);
+});
+
+test("no remote image survives repeated bangs", () => {
+  assert.equal(markdown("!![x](http://t.invalid/p.png) !!![y](u)"), "[x](http://t.invalid/p.png) [y](u)");
 });

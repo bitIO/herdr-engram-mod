@@ -68,7 +68,7 @@ select json_object(
     'topic', topic, 'project', project, 'session', session)) from conflicts),
   'sessions', (select json_group_array(json_object('id', id, 'started', started_at, 'ended', ended_at)) from sessions
     where id in (select session from events union select session from conflicts)),
-  'sync', (select json_object('lifecycle', lifecycle, 'failures', consecutive_failures) from sync_state where target_key = 'cloud')
+  'sync', (select json_object('lifecycle', lifecycle, 'failures', consecutive_failures, 'pushed', last_success_at) from sync_state where target_key = 'cloud')
 )`;
 }
 
@@ -111,9 +111,9 @@ function sessionName(id) {
 }
 
 export function buildModel(raw, now, all) {
-  const events = raw.events.map((e) => ({ ...describe(e), id: `${e.entity}:${e.op}:${e.key}`, time: parseTime(e.at), session: e.session, project: e.project }));
+  const events = raw.events.map((e) => ({ ...describe(e), id: `${e.entity}:${e.op}:${e.key}`, entity: e.entity, key: e.key, time: parseTime(e.at), session: e.session, project: e.project }));
   const conflicts = raw.conflicts.map((c) => ({
-    id: c.key, kind: "conflict", label: "Conflict", title: line(c.title), old: line(c.old), topic: c.topic,
+    id: c.key, entity: "conflict", key: c.key, kind: "conflict", label: "Conflict", title: line(c.title), old: line(c.old), topic: c.topic,
     relation: c.relation && c.relation !== "pending" ? c.relation : null, confidence: typeof c.confidence === "number" ? c.confidence : null,
     time: parseTime(c.at), session: c.session, project: c.project,
   }));
@@ -151,7 +151,8 @@ export function buildModel(raw, now, all) {
   const last = Math.max(...events.map((e) => e.time));
   const projects = new Set(events.map((e) => e.project).filter(Boolean)).size;
   const note = all ? `${projects} ${projects === 1 ? "project" : "projects"} active today` : events.length ? `last change ${age(now - last)} ago` : "no changes today";
-  return { counts, attention: all ? [] : conflicts, groups, hidden: sessions.length - shown.length, sync: syncState(raw.sync), note };
+  const sync = syncState(raw.sync), pushed = parseTime(raw.sync?.pushed);
+  return { counts, attention: all ? [] : conflicts, groups, hidden: sessions.length - shown.length, sync, pushed: pushed ? age(now - pushed) : null, live: sessions.filter((s) => s.live).length, note };
 }
 
 export function explain(message, db) {
@@ -159,6 +160,74 @@ export function explain(message, db) {
   if (/no such (table|column)/i.test(message)) return "engram's database layout changed. This mod reads the engram 3.7 layout.";
   if (/database is (locked|busy)/i.test(message)) return "engram is busy, retrying.";
   return `Can't read engram: ${line(message).slice(0, 200)}`;
+}
+
+const observationJson = (alias) => `json_object('id', ${alias}.id, 'title', ${alias}.title, 'content', ${alias}.content, 'type', ${alias}.type, 'topic', ${alias}.topic_key,
+  'project', ${alias}.project, 'scope', ${alias}.scope, 'created', ${alias}.created_at, 'updated', ${alias}.updated_at, 'deleted', ${alias}.deleted_at, 'revision', ${alias}.revision_count)`;
+
+/** The full record behind one feed event, as one JSON object; no output if it is gone. */
+export function detailSql(entity, key) {
+  const where = quote(key);
+  if (entity === "prompt") return `select json_object('id', id, 'content', content, 'project', project, 'session', session_id, 'created', created_at) from user_prompts where sync_id = ${where}`;
+  if (entity === "session") return `select json_object('id', id, 'project', project, 'directory', directory, 'created', started_at, 'ended', ended_at, 'summary', summary) from sessions where id = ${where}`;
+  if (entity === "conflict") return `select json_object('relation', r.relation, 'confidence', r.confidence, 'reason', r.reason, 'status', r.judgment_status, 'created', r.created_at,
+    'new', ${observationJson("s")}, 'old', ${observationJson("t")})
+    from memory_relations r join observations s on s.sync_id = r.source_id join observations t on t.sync_id = r.target_id where r.sync_id = ${where}`;
+  return `select ${observationJson("o")} from observations o where o.sync_id = ${where}`;
+}
+
+/** The state the latest revision replaced. */
+export const previousSql = (id) => `select json_object('title', title, 'content', content) from observation_versions where observation_id = ${Number(id)} order by version desc limit 1`;
+
+// engram keeps no change note: show the retitle, else the first line the revision added.
+function changed(now, before) {
+  if (!before) return null;
+  if (before.title && before.title !== now.title) return `Retitled from "${line(before.title)}"`;
+  const old = new Set(String(before.content).split("\n").map(line));
+  const added = String(now.content).split("\n").map(line).find((l) => l && !old.has(l));
+  return added ? `Added: ${added.slice(0, 160)}` : null;
+}
+
+const utc = (s) => (s ? `${s.slice(0, 19).replace("T", " ")} UTC` : null);
+// Memory text is untrusted: an image would make the app fetch its URL just by opening it.
+export const markdown = (s) => String(s ?? "").replace(/!+\[/g, "[");
+
+/** Record -> what the detail view draws. */
+export function buildDetail(entity, r, before = null) {
+  const rows = (list) => list.filter(([, value]) => value !== null && value !== undefined && value !== "");
+  const project = (o) => o.project && (o.scope ? `${o.project}, ${o.scope} scope` : o.project);
+  if (entity === "prompt") {
+    return { ref: `Prompt #${r.id}`, title: "Prompt", body: markdown(r.content),
+      rows: rows([["Project", r.project], ["Session", r.session], ["Saved", utc(r.created)]]) };
+  }
+  if (entity === "session") {
+    return { ref: "Session", title: sessionName(r.id), body: markdown(r.summary) || "No summary.",
+      rows: rows([["Project", r.project], ["Id", r.id], ["Folder", r.directory], ["Started", utc(r.created)], ["Ended", utc(r.ended)]]) };
+  }
+  if (entity === "conflict") {
+    const side = (o) => `${markdown(o.content)}${o.deleted ? "\n\n_Deleted._" : ""}`;
+    return { ref: `Observation #${r.new.id}`, title: line(r.new.title) || "(untitled)", body: side(r.new),
+      other: { label: `Old: #${r.old.id} ${line(r.old.title)}`, body: side(r.old) },
+      rows: rows([["Relation", r.relation === "pending" ? "possible conflict" : r.relation], ["Confidence", typeof r.confidence === "number" ? r.confidence.toFixed(2) : null],
+        ["Reason", line(r.reason)], ["Judgment", r.status], ["Topic", r.new.topic], ["Project", project(r.new)], ["Found", utc(r.created)]]) };
+  }
+  const change = r.revision > 1 ? changed(r, before) : null;
+  return { ref: `Observation #${r.id}`, title: line(r.title) || "(untitled)", body: markdown(r.content),
+    rows: rows([["Type", r.type], ["Topic", r.topic], ["Project", project(r)], ["Saved", utc(r.updated)], ["Created", utc(r.created)], ["Deleted", utc(r.deleted)], ["Revision", String(r.revision)]]),
+    revision: change && { label: `Rev ${r.revision - 1} → ${r.revision}`, text: change } };
+}
+
+/** Null when the record no longer exists. */
+export async function loadDetail(query, { entity, key }) {
+  const out = (await query(detailSql(entity, key))).trim();
+  if (!out) return null;
+  const record = JSON.parse(out);
+  let before = null;
+  if (entity === "observation" && record.revision > 1) {
+    // History is a bonus: without it the memory is still readable.
+    try { before = JSON.parse((await query(previousSql(record.id))).trim() || "null"); } catch {}
+  }
+  return buildDetail(entity, record, before);
 }
 
 /** query(sql) resolves with sqlite3's stdout. */
