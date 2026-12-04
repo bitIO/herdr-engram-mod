@@ -56,6 +56,25 @@ test("all projects: every project, conflicts as cards in their session", async (
   assert.equal(model.note, "2 projects active today");
 });
 
+test("all projects: a pending conflict is never cut by the card or session caps", async () => {
+  const crowded = mkdtempSync(join(dir, "crowded-"));
+  const path = fixture(crowded);
+  // Make the conflict older than everything in its session, then bury that session under 30 newer ones.
+  execFileSync("sqlite3", [path, `
+    update memory_relations set created_at = '2026-12-04 11:00:00' where sync_id = 'r1';
+    with recursive n(i) as (select 1 union all select i + 1 from n where i < 30)
+    insert into user_prompts select 'busy' || i, 'busy-' || i, 'hi', 'beta', '2026-12-04 11:59:59' from n;
+  `]);
+  const read = async (sql) => execFileSync("sqlite3", sqliteArgs(path, sql), { encoding: "utf8" });
+  const { model } = await loadFeed(read, { all: true, home: HOME, now: NOW });
+  const sessions = model.groups.flatMap((g) => g.sessions);
+  const live = sessions.find((s) => s.name === "session live");
+  assert.deepEqual(live.events.map((e) => e.label), ["Saved", "Prompt", "Conflict"]);
+  assert.equal(live.more, 4);
+  assert.equal(sessions.length, 30);
+  assert.equal(model.hidden, 3);
+});
+
 test("folder to project: deepest directory wins, home never swallows, unknown is null", async () => {
   const rows = [
     { project: "everything", directory: HOME, last: "2" },

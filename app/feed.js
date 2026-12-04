@@ -138,10 +138,15 @@ export function buildModel(raw, now, all) {
     const live = Boolean(s) && !s.ended && now - latest <= 30 * MINUTE;
     const meta = ended ? `ended ${age(now - ended)} ago` : started ? `started ${age(now - started)} ago` : "";
     const bucket = live || now - latest <= 15 * MINUTE ? "Now" : now - latest <= 60 * MINUTE ? "Last hour" : "Earlier";
-    return { key, name: sessionName(session), meta, live, project, latest, bucket, events: items.slice(0, EVENTS_PER_SESSION), more: Math.max(0, items.length - EVENTS_PER_SESSION) };
+    // Pending conflicts always get a card; the newest other events fill what is left.
+    let room = EVENTS_PER_SESSION - items.filter((i) => i.kind === "conflict").length;
+    const cards = items.filter((i) => i.kind === "conflict" || room-- > 0);
+    return { key, name: sessionName(session), meta, live, project, latest, bucket, events: cards, more: items.length - cards.length };
   }).sort((a, b) => b.latest - a.latest);
 
-  const shown = sessions.slice(0, SESSIONS);
+  const pending = (s) => s.events.some((e) => e.kind === "conflict");
+  let room = SESSIONS - sessions.filter(pending).length;
+  const shown = sessions.filter((s) => pending(s) || room-- > 0);
   const groups = ["Now", "Last hour", "Earlier"].map((label) => ({ label, sessions: shown.filter((s) => s.bucket === label) })).filter((g) => g.sessions.length);
   const last = Math.max(...events.map((e) => e.time));
   const projects = new Set(events.map((e) => e.project).filter(Boolean)).size;
