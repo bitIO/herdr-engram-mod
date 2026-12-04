@@ -84,12 +84,13 @@ export const parseUtc = (value: string | null | undefined) =>
 
 const within = (child: string, parent: string) => child === parent || child.startsWith(`${parent}/`);
 
+type Directory = { project: string; directory: string };
+
+const DIRECTORIES_SQL =
+  "select project, directory, max(substr(started_at,1,19)) as last from sessions where project <> '' and directory <> '' group by project, directory order by last desc";
+
 // Same directory data as engram's /projects: the closest ancestor of cwd wins, then the latest session below it.
-export async function resolveProject(db: string, cwd: string, home = homedir()): Promise<string | null> {
-  const rows = await query<{ project: string; directory: string }>(
-    db,
-    "select project, directory, max(substr(started_at,1,19)) as last from sessions where project <> '' and directory <> '' group by project, directory order by last desc",
-  );
+function matchProject(rows: Directory[], cwd: string, home: string): string | null {
   // $HOME and / contain everything, so they only ever match exactly.
   const broad = (dir: string) => dir === home || dir === "";
   const dirs = rows.map((r) => ({ project: r.project, dir: r.directory.replace(/\/+$/, "") }));
@@ -98,6 +99,59 @@ export async function resolveProject(db: string, cwd: string, home = homedir()):
     .filter((r) => r.dir === at || (!broad(r.dir) && within(at, r.dir)))
     .sort((a, b) => b.dir.length - a.dir.length); // stable: latest first among equals
   return (above[0] ?? (broad(at) ? undefined : dirs.find((r) => within(r.dir, at))))?.project ?? null;
+}
+
+export async function resolveProject(db: string, cwd: string, home = homedir()): Promise<string | null> {
+  return matchProject(await query<Directory>(db, DIRECTORIES_SQL), cwd, home);
+}
+
+export type Activity = {
+  saved: number; // observations first saved in the last hour
+  live: number; // open sessions with activity in the last 30 minutes, as in the app
+  conflict: { total: number; title: string; oldTitle: string } | null;
+};
+
+export type Sync = { state: "ok" | "degraded" | "failing"; waiting: number } | null; // null: no cloud sync
+
+// What the sidebar tokens need, for any number of workspaces, in a fixed number of queries.
+export async function readStatus(db: string, cwds: string[], home = homedir()) {
+  const rows = await query<Directory>(db, DIRECTORIES_SQL);
+  const projects = cwds.map((cwd) => matchProject(rows, cwd, home));
+  const since = "datetime('now','-30 minutes')";
+  const [row] = await query<{ saved: string; live: string; conflicts: string; sync: string | null }>(
+    db,
+    `select
+       (select json_group_object(project, n) from (select project, count(*) as n from observations
+          where created_at >= datetime('now','-1 hour') and deleted_at is null and project <> '' group by project)) as saved,
+       (select json_group_object(project, n) from (select project, count(*) as n from sessions
+          where ended_at is null and project <> '' and id in (
+            select id from sessions where started_at >= ${since}
+            union select session_id from observations where created_at >= ${since} or updated_at >= ${since} or deleted_at >= ${since}
+            union select session_id from user_prompts where created_at >= ${since})
+          group by project)) as live,
+       (select json_group_array(json_object('project', project, 'total', total, 'title', title, 'oldTitle', oldTitle)) from (
+          select n.project, count(*) over (partition by n.project) as total, substr(n.title,1,200) as title, substr(o.title,1,200) as oldTitle,
+            row_number() over (partition by n.project order by substr(r.created_at,1,19) desc, r.id desc) as nth
+          from memory_relations r
+          join observations n on n.sync_id = r.source_id and n.deleted_at is null
+          join observations o on o.sync_id = r.target_id and o.deleted_at is null
+          where r.judgment_status = 'pending' and r.superseded_at is null) where nth = 1) as conflicts,
+       (select json_object('lifecycle', lifecycle, 'failures', consecutive_failures,
+          'waiting', (select count(*) from sync_mutations where target_key = 'cloud' and acked_at is null and disposition = 'pending'))
+          from sync_state where target_key = 'cloud') as sync`,
+  );
+  const saved: Record<string, number> = JSON.parse(row.saved);
+  const live: Record<string, number> = JSON.parse(row.live);
+  const conflicts: (NonNullable<Activity["conflict"]> & { project: string })[] = JSON.parse(row.conflicts);
+  const raw: { lifecycle: string; failures: number; waiting: number } | null = row.sync ? JSON.parse(row.sync) : null;
+  // The same states as the app's syncState.
+  const sync: Sync = raw && {
+    state: raw.failures > 0 || raw.lifecycle === "failing" ? "failing" : raw.lifecycle === "degraded" ? "degraded" : "ok",
+    waiting: raw.waiting,
+  };
+  const activity = projects.map((p): Activity | null =>
+    p === null ? null : { saved: saved[p] ?? 0, live: live[p] ?? 0, conflict: conflicts.find((c) => c.project === p) ?? null });
+  return { activity, sync };
 }
 
 type Row = {

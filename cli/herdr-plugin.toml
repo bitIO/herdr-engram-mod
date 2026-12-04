@@ -5,6 +5,15 @@ min_herdr_version = "0.9.0"
 description = "Live, read-only feed of engram memory activity"
 platforms = ["linux", "macos"]
 
+# The sidebar token poller. Startup hooks don't run on link and nothing supervises them,
+# so focusing a workspace starts it again if it isn't running.
+[[startup]]
+command = ["node", "src/token.ts"]
+
+[[events]]
+on = "workspace.focused"
+command = ["node", "src/token.ts"]
+
 [[actions]]
 id = "toggle"
 title = "Toggle engram feed"
