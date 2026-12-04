@@ -74,8 +74,7 @@
   .card.sel { border-color: #5d606a; }
   .card.pending { border-color: #5a3429; }
   .card .dot { width: 8px; height: 8px; border-radius: 4px; margin-top: 5px; flex: none; }
-  .card .dot.hollow { background: transparent !important; border: 1.5px solid var(--obs); }
-  .card .dot.half { background: var(--obs); border: 1.5px solid var(--obs); box-sizing: border-box; }
+  .card .dot.half { background: linear-gradient(90deg, var(--obs) 50%, transparent 50%); border: 1.5px solid var(--obs); box-sizing: border-box; }
   .card .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .card .l1 { display: flex; gap: 6px; align-items: baseline; }
   .card .kind { font-size: 12px; flex: none; }
@@ -92,7 +91,6 @@
   .more { color: var(--muted); font-size: 12px; padding: 2px 0 0 2px; }
 
   .ft { margin-top: 8px; display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
-  .ft .dotp { width: 7px; height: 7px; border-radius: 4px; }
   .ft .r { margin-left: auto; }
 
   /* detail */
@@ -134,7 +132,6 @@
   .tabs { padding-bottom: 0; }
   .strip { display: flex; align-items: center; gap: 6px; padding: 9px 14px 0; color: var(--muted); font-size: 12px; }
   .strip .r { margin-left: auto; color: var(--session); }
-  .strip .dotp { width: 7px; height: 7px; border-radius: 4px; background: var(--ok); }
   .att { margin: 12px 14px 0; border: 1px solid #5a3429; background: #2a1f1c; border-radius: 8px; padding: 10px 12px; }
   .att .t { display: flex; gap: 8px; align-items: center; }
   .att h3 { margin: 0; font-size: 14px; font-weight: 600; }
@@ -242,7 +239,7 @@
       </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
       <div class="more">2 more in this session</div>
     </div>
-    <div class="ft"><span class="dotp" style="background:var(--ok)"></span>Sync ok<span class="r">last change 18s ago</span></div>
+    <div class="ft"><span style="color:var(--ok)">Sync ok</span><span class="r">last change 18s ago</span></div>
   </section>
 </figure>
 <figure>
@@ -286,7 +283,7 @@
         <div class="l2"><span>config</span><code>config/shell</code><span>personal</span></div>
       </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
     </div>
-    <div class="ft"><span class="dotp" style="background:var(--ok)"></span>Sync ok<span class="r">3 projects active today</span></div>
+    <div class="ft"><span style="color:var(--ok)">Sync ok</span><span class="r">3 projects active today</span></div>
   </section>
 </figure>
 <figure>
@@ -297,10 +294,10 @@
       <span class="name">engram</span><span class="chip">herdr-engram</span>
       <span class="ver">v0.1.0</span><span class="x" aria-label="Close">×</span>
     </div>
-    <div class="strip"><span class="dotp"></span>Sync ok, pushed 3s ago<span class="r">▸ 2 live</span></div>
+    <div class="strip"><span><span style="color:var(--ok)">Sync ok</span>, pushed 3s ago</span><span class="r">▸ 2 live</span></div>
     <div class="mini"><span class="k-cf"><svg width="11" height="11" style="display:block"><use href="#i-diamond"/></svg></span><span>1 conflict waiting for judgment</span></div>
     <div class="back"><svg width="12" height="12"><use href="#i-back"/></svg><span>Feed</span><span class="r">Observation #4127</span></div>
-    <div class="dtitle"><span class="dot half" style="width:8px;height:8px;border-radius:4px;margin-top:6px;flex:none;border:1.5px solid var(--obs);background:var(--obs)"></span><h2>sqlite3 -readonly hits SQLITE_BUSY in WAL</h2></div>
+    <div class="dtitle"><span class="dot half" style="width:8px;height:8px;border-radius:4px;margin-top:6px;flex:none;border:1.5px solid var(--obs);box-sizing:border-box;background:linear-gradient(90deg, var(--obs) 50%, transparent 50%)"></span><h2>sqlite3 -readonly hits SQLITE_BUSY in WAL</h2></div>
     <dl class="kv">
       <dt>Event</dt><dd><span class="k-obs">Updated</span> 4m ago</dd>
       <dt>Type</dt><dd>bugfix</dd>
