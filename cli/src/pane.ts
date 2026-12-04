@@ -18,7 +18,7 @@ const cwd = workspaceCwd(process.env);
 const db = dbPath();
 let snapshot: Snapshot | null = null;
 let error: string | null = null;
-let selected: number | null = null;
+let selected: string | null = null;
 
 function draw() {
   const lines = render({
