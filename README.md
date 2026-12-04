@@ -29,6 +29,9 @@ Or run it once with `herdr plugin action invoke herdr-engram.toggle`. Remove wit
 ### Usage
 
 - `↑` `↓` (or `k` `j`) move through events; moving back to the top follows new ones again.
+- `enter` opens the selected event: the full memory (or prompt, or session summary) with its metadata and,
+  for revised memories, the first line the latest revision added or removed. In the detail, `↑` `↓` scroll,
+  `[` `]` go to the previous / next event and `esc` goes back. Pending conflicts stay pinned on top.
 - `q` closes the pane.
 
 The feed polls every 2 s and shows the 100 most recent events (read from engram's `observations`, `user_prompts` and `sessions` tables; one entry per observation, and hard-deleted records simply disappear). The conflict card shows the newest pending relation in `memory_relations` and how many are waiting; judge them in your agent. In panes under 18 rows (or 30 columns) it shrinks to one line. The database is `~/.engram/engram.db` (or `$ENGRAM_DATA_DIR/engram.db`), always opened with `sqlite3 -readonly`.
