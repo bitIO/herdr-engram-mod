@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { stripVTControlCharacters as strip } from "node:util";
-import type { Conflict, FeedEvent } from "../src/engram.ts";
-import { displayOrder, render, textWidth, type View } from "../src/render.ts";
+import type { Conflict, Detail, FeedEvent } from "../src/engram.ts";
+import { displayOrder, maxScroll, render, textWidth, type View } from "../src/render.ts";
 
 const now = Date.UTC(2026, 11, 4, 15);
 const event = (id: number | string, over: Partial<FeedEvent> = {}): FeedEvent => ({
-  id: String(id), kind: "saved", at: now - 18_000, title: `Title ${id}`, type: "decision", topic: "arch/live-feed",
+  id: String(id), kind: "saved", project: "herdr-engram", at: now - 18_000, title: `Title ${id}`, type: "decision", topic: "arch/live-feed",
   revision: 1, snippet: "snippet text", sessionId: "4f2a9999", sessionStarted: now - 360_000, sessionEnded: null, ...over,
 });
 const events = [
@@ -25,7 +25,7 @@ test("cards grouped by session, with the mockup's glyphs, sections and footer", 
     "scope herdr-engram", "grouped by session", "12 saved today", "Now", "Last hour",
     "┌ session 4f2a  live  6m", "┌ session 9c1e  ended  58m long",
     "● saved    Title 4", "◐ updated  Title 2", "○ deleted  Title 3",
-    "decision  arch/live-feed  rev 3", '"snippet text"', "↑↓  move   q  close",
+    "decision  arch/live-feed  rev 3", '"snippet text"', "a for all projects", "↑↓  move   enter  open   a  all projects   q  close",
   ]) assert.ok(out.includes(expected), expected);
   assert.match(out, /Title 4 +18s/);
   assert.ok(out.indexOf("Title 2") < out.indexOf("Title 3"), "same session stays in one card");
@@ -112,4 +112,89 @@ test("conflict card fits any width and strips escapes", () => {
     for (const line of lines) assert.ok(textWidth(strip(line)) <= width, `${width}: ${strip(line)}`);
     if (width >= 30) assert.equal(new Set(lines.map(strip).filter((l) => /^ [┏┃┗]/.test(l)).map(textWidth)).size, 1);
   }
+});
+
+const detail: Detail = {
+  id: "o:4127", kind: "updated", at: now - 240_000, created: now - 2 * 86_400_000, recordId: "4127",
+  title: "sqlite3 hits SQLITE_BUSY in WAL", type: "bugfix", topic: "bug/sqlite-busy", scope: "project",
+  project: "herdr-engram", revision: 3, sessionId: "4f2a9999", directory: "",
+  body: "The pane polls engram.db.\n\n  - indented item\nadded a 250 ms timeout",
+  previous: { version: 2, content: "The pane polls engram.db.\n\n  - indented item" },
+};
+const opened = (over: Partial<View> = {}, d: Detail | null | undefined = detail, scroll = 0) =>
+  view({ snapshot: { project: "herdr-engram", savedToday: 1, events, conflict }, open: { detail: d, scroll }, ...over });
+
+test("detail shows the whole memory under the pinned conflict line, as in the mockup", () => {
+  const out = text(opened());
+  for (const expected of [
+    "┄ ◆ 1 conflict waiting for judgment", "← feed", "observation #4127  rev 3", "◐ updated  sqlite3 hits SQLITE_BUSY in WAL",
+    "type    bugfix", "topic   bug/sqlite-busy", "scope   project", "project herdr-engram",
+    "saved   2026-12-04 14:56:00 UTC", "4m ago, in session 4f2a", "first   2026-12-02 15:00:00 UTC", "revisions 1 → 3",
+    "\n   The pane polls engram.db.\n", "\n     - indented item\n", "rev 2 → 3  + added a 250 ms timeout",
+    "esc  back   ↑↓  scroll   [ ]  prev/next   q  close",
+  ]) assert.ok(out.includes(expected), expected);
+  assert.doesNotMatch(out, /┌ session|enter/);
+});
+
+test("long memories wrap without losing text, scroll to the end, and fit any pane", () => {
+  const body = Array.from({ length: 60 }, (_, i) => `word${i} ${"漢字 ".repeat(9)}`).join("\n") + `\n${"Z".repeat(500)}END`;
+  const long = { ...detail, body, previous: null };
+  const base = opened({ height: 14 }, long);
+  const max = maxScroll(base);
+  assert.ok(max > 60);
+  assert.match(text(base), /word0 /);
+  const end = text(opened({ height: 14 }, long, 9999));
+  assert.match(end, /ZEND/);
+  assert.doesNotMatch(end, /word0 /);
+  assert.match(end, /← feed/, "header stays pinned");
+  for (const width of [20, 40, 100]) {
+    const all = render(opened({ width, height: 2000 }, long)).map(strip);
+    for (const line of all) assert.ok(textWidth(line) <= width, `${width}: ${line}`);
+    assert.equal(all.join("").match(/Z/g)?.length, 500);
+    assert.equal(all.join("").match(/漢/g)?.length, 540);
+  }
+});
+
+test("detail strips escapes from every memory field", () => {
+  const bad = "a\x1b]0;pwn\x07\x1b[2J\u009b‮";
+  const evil = { ...detail, title: bad, type: bad, topic: bad, scope: bad, project: bad, sessionId: bad, body: bad, previous: { version: 2, content: "" } };
+  for (const d of [evil, { ...evil, id: "s:1", kind: "started" as const, directory: bad }])
+    assert.doesNotMatch(render(opened({}, d)).join(""), /\x1b\]|\x1b\[2J|\x07|\u009b|‮/);
+});
+
+test("prompt, session, deleted, loading and gone states", () => {
+  const prompt = text(opened({}, { ...detail, id: "p:7", recordId: "7", kind: "prompt", title: "", body: "show conflicts first", previous: null }));
+  assert.match(prompt, /prompt #7[^]*› prompt[^]*sent    2026[^]*show conflicts first/);
+  assert.doesNotMatch(prompt, /rev |topic/);
+  const session = text(opened({}, { ...detail, id: "e:4f2a9999", kind: "ended", directory: "/w/app", body: "", previous: null }));
+  assert.match(session, /▪ ended  session 4f2a[^]*dir     \/w\/app[^]*No session summary/);
+  assert.match(text(opened({}, { ...detail, kind: "deleted" })), /○ deleted[^]*deleted 2026/);
+  assert.match(text(view({ open: { detail: undefined, scroll: 0 } })), /Reading engram/);
+  assert.match(text(opened({}, null)), /no longer in engram/);
+});
+
+test("all projects renders the mockup's one-line log with a project column", () => {
+  const rows = [
+    event("c", { kind: "conflict", title: "Watch the WAL file" }),
+    event("a", { project: "a-very-long-project-name", at: now - 60_000, sessionId: "x" }),
+    event("p", { kind: "prompt", project: "api-gateway", title: "why 429s?", at: now - 120_000 }),
+    event("e", { kind: "ended", project: "dotfiles", title: "Moved nvm", at: now - 61 * 60_000 }),
+  ];
+  const snapshot = { project: "all projects", savedToday: 16, events: rows, conflict, all: { workspace: "herdr-engram", older: 38 } };
+  const v = view({ snapshot, width: 70, now: now + 1000 });
+  const out = text(v);
+  for (const expected of [
+    "scope all projects  a for herdr-engram", "newest first, one line each", "16 saved today  1 pending",
+    " age  kind      project      title",
+    " 19s ◆ conflict herdr-engram Watch the WAL file",
+    "  1m ● saved    a-very-long… Title a",
+    '  2m › prompt   api-gateway  "why 429s?"',
+    " ── 14:00 UTC ───", "  1h ▪ ended    dotfiles     \"Moved nvm\"", "… 38 older events", "a  this project",
+  ]) assert.ok(out.includes(expected), expected);
+  assert.doesNotMatch(out, /┏|┌ session/);
+  assert.deepEqual(displayOrder(rows, true), ["c", "a", "p", "e"]);
+  for (const line of render({ ...v, width: 24 })) assert.ok(textWidth(strip(line)) <= 24);
+  const evil = { ...snapshot, events: [event(1, { project: "p\x1b[2J" })], all: { workspace: "w\x1b[2J", older: 0 } };
+  assert.doesNotMatch(render(view({ snapshot: evil })).join(""), /\x1b\[2J/);
+  assert.match(text(view({ snapshot: { ...snapshot, all: { workspace: null, older: 0 } } })), /a for this project/);
 });

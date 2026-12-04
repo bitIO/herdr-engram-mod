@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { dbPath, parseUtc, readFeed, resolveProject } from "../src/engram.ts";
+import { dbPath, parseUtc, readDetail, readFeed, resolveProject } from "../src/engram.ts";
 import { fixture, stamp } from "./fixture.ts";
 
 function seeded() {
@@ -150,4 +150,59 @@ test("timestamps are read as UTC, and the data dir is configurable", () => {
   assert.equal(parseUtc("2026-11-30 10:23:25.872983000"), Date.UTC(2026, 10, 30, 10, 23, 25));
   assert.equal(parseUtc(null), null);
   assert.equal(dbPath({ ENGRAM_DATA_DIR: "/x" }), "/x/engram.db");
+});
+
+test("every feed event opens into its full record", async () => {
+  const f = fixture();
+  const long = `line one\n${"y".repeat(2000)}`;
+  f.session("it's", "app", "/w/app", 9000, 1000, "Wrapped up");
+  f.prompt("app", "it's", long, 5000);
+  f.observation({ project: "app", session: "it's", title: "Revised", content: long, topic: "a/b", revision: 3, createdAgo: 8000, updatedAgo: 2000 });
+  f.observation({ project: "app", session: "it's", title: "Gone", content: "was here", deletedAgo: 500 });
+  f.sql("insert into observation_versions (observation_id, content, version) values (1, 'v1', 1), (1, 'v2', 2)");
+  const feed = await readFeed(f.db, "/w/app");
+  assert.ok(feed.project);
+  const all = await Promise.all(feed.events.map(async (e) => ({ e, d: await readDetail(f.db, e.id) })));
+  for (const { e, d } of all) assert.deepEqual([d?.id, d?.kind, d?.at, d?.project], [e.id, e.kind, e.at, "app"]);
+  const by = Object.fromEntries(all.map(({ d }) => [d!.kind, d!]));
+  assert.equal(by.updated.body, long);
+  assert.deepEqual([by.updated.title, by.updated.topic, by.updated.scope, by.updated.revision], ["Revised", "a/b", "project", 3]);
+  assert.deepEqual(by.updated.previous, { version: 2, content: "v2" });
+  assert.equal(by.prompt.body, long);
+  assert.equal(by.deleted.body, "was here");
+  assert.deepEqual([by.started.directory, by.ended.body], ["/w/app", "Wrapped up"]);
+  f.sql("drop table observation_versions");
+  assert.equal((await readDetail(f.db, by.updated.id))?.previous, null);
+  f.sql("delete from observations");
+  assert.equal(await readDetail(f.db, by.updated.id), null);
+  assert.equal(await readDetail(f.db, "p:1 or 1=1"), null);
+});
+
+test("all projects: every project's events and conflicts in one newest-first log, then back", async () => {
+  const f = fixture();
+  f.session("s1", "app", "/w/app", 9000);
+  f.session("s2", "other", "/w/other", 8000);
+  f.observation({ project: "app", session: "s1", title: "Old", createdAgo: 7000 });
+  f.observation({ project: "other", session: "s2", title: "New", content: "newer memory", revision: 2, createdAgo: 6000, updatedAgo: 3000 });
+  f.prompt("app", "s1", "hi", 1000);
+  f.relation("New", "Old", { createdAgo: 5_000_000 });
+  const own = await readFeed(f.db, "/w/app");
+  assert.ok(own.project);
+  assert.ok(own.events.every((e) => e.project === "app") && !own.all && !own.conflict);
+  const feed = await readFeed(f.db, "/w/app", 100, true);
+  assert.ok(feed.project);
+  assert.deepEqual(feed.events.map((e) => [e.kind, e.project]), [
+    ["prompt", "app"], ["updated", "other"], ["saved", "app"], ["started", "other"], ["started", "app"], ["conflict", "other"],
+  ]);
+  assert.deepEqual([feed.savedToday >= own.savedToday, feed.conflict?.total, feed.all], [true, 1, { workspace: "app", older: 0 }]);
+  // The cap counts what it leaves out, and never drops a pending conflict.
+  const capped = await readFeed(f.db, "/w/app", 2, true);
+  assert.ok(capped.project);
+  assert.deepEqual([capped.events.map((e) => e.kind), capped.all?.older], [["prompt", "updated", "conflict"], 3]);
+  // A workspace engram doesn't know still sees everything.
+  const unmapped = await readFeed(f.db, "/elsewhere", 100, true);
+  assert.ok(unmapped.project);
+  assert.deepEqual([unmapped.events.length, unmapped.all?.workspace], [6, null]);
+  const detail = await readDetail(f.db, feed.events[5].id);
+  assert.deepEqual([detail?.id, detail?.title, detail?.project, detail?.body], [feed.events[5].id, "New", "other", "newer memory"]);
 });
