@@ -14,7 +14,8 @@ export function fixture() {
   sql(`pragma journal_mode=wal;
     create table sessions (id text primary key, project text, directory text, started_at text, ended_at text, summary text);
     create table observations (id integer primary key autoincrement, session_id text, type text, title text, content text,
-      project text, topic_key text, revision_count integer, created_at text, updated_at text, deleted_at text, sync_id text);
+      project text, scope text default 'project', topic_key text, revision_count integer, created_at text, updated_at text, deleted_at text, sync_id text);
+    create table observation_versions (id integer primary key autoincrement, observation_id integer, content text, version integer);
     create table user_prompts (id integer primary key autoincrement, session_id text, content text, project text, created_at text);
     create table memory_relations (id integer primary key autoincrement, source_id text, target_id text, relation text,
       confidence real, judgment_status text, superseded_at text, created_at text);`);

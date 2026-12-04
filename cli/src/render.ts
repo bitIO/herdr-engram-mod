@@ -1,5 +1,5 @@
 // Pure ANSI rendering of the feed, following specs/cli.html.
-import type { Conflict, FeedEvent, Snapshot } from "./engram.ts";
+import type { Conflict, Detail, FeedEvent, Snapshot } from "./engram.ts";
 
 export type View = {
   snapshot: Snapshot | null;
@@ -8,6 +8,8 @@ export type View = {
   width: number;
   height: number;
   now: number;
+  // The open event, if any; detail is undefined while loading and null once the record is gone.
+  open?: { detail: Detail | null | undefined; scroll: number } | null;
 };
 
 type Span = [text: string, style?: string];
@@ -26,8 +28,9 @@ export function age(ms: number): string {
 }
 
 // Memory text is untrusted: strip escape and control characters before it reaches the terminal.
-export const clean = (text: string) =>
-  text.replace(/\s+/g, " ").replace(/[\p{Cc}‎‏‪-‮⁦-⁩]/gu, "").trim();
+const printable = (text: string) =>
+  text.replace(/[\p{Cc}‎‏‪-‮⁦-⁩]/gu, "");
+export const clean = (text: string) => printable(text.replace(/\s+/g, " ")).trim();
 
 const WIDE = /[\p{Emoji_Presentation}ᄀ-ᅟ⺀-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/u;
 const charWidth = (c: string) => (/[\p{Mn}\p{Me}\p{Cf}]/u.test(c) ? 0 : WIDE.test(c) ? 2 : 1);
@@ -148,7 +151,124 @@ function conflictCard(c: Conflict, now: number, width: number, compact: boolean)
   ];
 }
 
+// Word wrap by display width, keeping the line's indentation.
+function wrapLine(raw: string, width: number): string[] {
+  const text = printable(raw.replaceAll("\t", "  ")).trimEnd();
+  const out: string[] = [];
+  let line = "";
+  for (const [token] of text.matchAll(/\s*\S+/g)) {
+    if (textWidth(line + token) <= width) line += token;
+    else {
+      if (line) out.push(line);
+      line = "";
+      for (const c of out.length ? token.trimStart() : token) {
+        if (line && textWidth(line + c) > width) {
+          out.push(line);
+          line = "";
+        }
+        line += c;
+      }
+    }
+  }
+  return [...out, line];
+}
+
+const utc = (ms: number) => `${new Date(ms).toISOString().slice(0, 19).replace("T", " ")} UTC`;
+
+// engram stores no change note, so show the first line the latest revision added (or removed).
+function changeLine(d: Detail): Line[] {
+  if (!d.previous) return [];
+  const lines = (text: string) => text.split("\n").map(clean).filter(Boolean);
+  const [before, after] = [lines(d.previous.content), lines(d.body)];
+  const added = after.find((l) => !before.includes(l));
+  const change = added ?? before.find((l) => !after.includes(l));
+  if (!change) return [];
+  return [
+    { spans: [] },
+    { spans: [[`   rev ${d.previous.version} → ${d.revision}`, DIM], [`  ${added ? "+" : "−"} ${change}`, TEAL]] },
+  ];
+}
+
+function detailBody(d: Detail, now: number, width: number): Line[] {
+  const observation = d.id.startsWith("o:");
+  const heading = observation ? clean(d.title) || "(untitled)" : d.kind === "prompt" ? "" : `session ${clean(shortSession(d.sessionId))}`;
+  const lead: Span = [` ${GLYPH[d.kind]} ${d.kind}  `, TEAL];
+  const titles = wrapLine(heading, Math.max(1, width - textWidth(lead[0]) - 1));
+  const lines: Line[] = titles.map((t, i) => ({ spans: [i ? [" ".repeat(textWidth(lead[0]))] : lead, [t, BOLD]] }));
+  lines.push({ spans: [] });
+
+  type Field = [label: string, value: string];
+  const field = ([label, value]: Field): Span[] => [[`${label.padEnd(8)}`, DIM], [value]];
+  const row = (a: Field, b?: Field) => {
+    if (!b) return lines.push({ spans: [["   "], ...field(a)] });
+    const left = textWidth(a[1]) + 8;
+    if (3 + Math.max(left, 21) + 8 + textWidth(b[1]) > width) return void (row(a), row(b));
+    lines.push({ spans: [["   "], ...field(a), [" ".repeat(Math.max(2, 21 - left))], ...field(b)] });
+  };
+  const when = (label: string, ms: number, note: string) => {
+    if (3 + 8 + utc(ms).length + 2 + textWidth(note) <= width) row([label, `${utc(ms)}  ${note}`]);
+    else row([label, utc(ms)]), row(["", note]);
+  };
+  const session = clean(shortSession(d.sessionId));
+  const project: Field = ["project", clean(d.project)];
+  if (observation) {
+    row(["type", clean(d.type)], ["topic", clean(d.topic) || "-"]);
+    row(["scope", clean(d.scope)], project);
+    const label = d.kind === "deleted" ? "deleted" : "saved";
+    when(label, d.at, `${age(now - d.at)} ago, in session ${session}`);
+    if (d.revision > 1 && d.created !== null) when("first", d.created, `revisions 1 → ${d.revision}`);
+  } else {
+    row(project, ["session", session]);
+    if (d.directory) row(["dir", clean(d.directory)]);
+    when(d.kind === "prompt" ? "sent" : d.kind, d.at, `${age(now - d.at)} ago`);
+  }
+  lines.push({ spans: [[` ${"─".repeat(Math.max(0, width - 2))}`, DIM]] }, { spans: [] });
+  const text = d.body.trimEnd() || (observation || d.kind === "prompt" ? "(empty)" : "No session summary.");
+  for (const raw of text.split(/\r?\n/))
+    for (const t of wrapLine(raw, Math.max(1, width - 4))) lines.push({ spans: [[`   ${t}`]] });
+  return [...lines, ...changeLine(d)];
+}
+
+const keys = (...pairs: [key: string, does: string][]): Line => ({
+  spans: pairs.flatMap(([key, does], i): Span[] => [[`${i ? "   " : " "}${key}`, BOLD], [`  ${does}`, DIM]]),
+});
+
+function detailLayout(view: View) {
+  const { snapshot, error, width, height, now } = view;
+  const { detail } = view.open!;
+  const header: Line[] = error ? wrap(clean(error), width - 2).map((t): Line => ({ spans: [[` ${t}`, CORAL]] })) : [];
+  if (snapshot?.project && snapshot.conflict)
+    header.push({ spans: [[` ┄ ◆ ${waiting(snapshot.conflict.total)}`, CORAL]] }, { spans: [[` ${"─".repeat(Math.max(0, width - 2))}`, DIM]] });
+  const ref = detail ? (detail.id.startsWith("o:") ? "observation" : detail.kind === "prompt" ? "prompt" : "session") : "";
+  const number = detail && ref !== "session" ? ` #${detail.recordId}` : "";
+  const rev = detail && ref === "observation" ? `  rev ${detail.revision}` : "";
+  header.push({ spans: [[" ← feed", DIM]], right: [[`${ref}${number}${rev}`, DIM]] }, { spans: [] });
+  const content = detail
+    ? detailBody(detail, now, width)
+    : [{ spans: [[detail === null ? " This record is no longer in engram." : " Reading engram…", DIM] as Span] }];
+  return { header, content, room: Math.max(0, height - header.length - 1) };
+}
+
+// How far the open detail can scroll.
+export function maxScroll(view: View): number {
+  const { content, room } = detailLayout(view);
+  return Math.max(0, content.length - room);
+}
+
+function frame(header: Line[], content: Line[], top: number, room: number, footer: Line, view: View, selected?: string): string[] {
+  const visible = content.slice(top, top + room);
+  while (visible.length < room) visible.push({ spans: [] });
+  return [...header, ...visible, footer]
+    .slice(0, view.height)
+    .map((l) => paint(l, view.width, l.id !== undefined && l.id === selected));
+}
+
 export function render(view: View): string[] {
+  if (view.open) {
+    const { header, content, room } = detailLayout(view);
+    const footer = keys(["esc", "back"], ["↑↓", "scroll"], ["[ ]", "prev/next"], ["q", "close"]);
+    return frame(header, content, Math.min(view.open.scroll, maxScroll(view)), room, footer, view);
+  }
   const { snapshot, error, width, height, now } = view;
   const header: Line[] = [];
   let content: Line[] = [];
@@ -182,12 +302,8 @@ export function render(view: View): string[] {
     const last = content.findLastIndex((l) => l.id === selected);
     top = Math.max(0, Math.min(first, last + 2 - room));
   }
-  const visible = content.slice(top, top + room);
-  while (visible.length < room) visible.push({ spans: [] });
-  const footer: Line = { spans: [[" ↑↓", BOLD], ["  move   ", DIM], ["q", BOLD], ["  close", DIM]] };
-  return [...header, ...visible, footer]
-    .slice(0, height)
-    .map((l) => paint(l, width, l.id !== undefined && l.id === selected));
+  const footer = keys(["↑↓", "move"], ["enter", "open"], ["q", "close"]);
+  return frame(header, content, top, room, footer, view, selected);
 }
 
 function wrap(text: string, width: number): string[] {

@@ -26,6 +26,19 @@ test("pane process shows a change saved while it runs, and q closes it", { timeo
   await until("Saved live");
   f.prompt("app", "aaaa", "typed live");
   await until('"typed live"');
+  // Keys, one chunk each: open the newest event, step to the next one and back, then return to the feed.
+  const press = async (key: string, needle: string) => {
+    out = "";
+    child.stdin.write(key);
+    await until(needle);
+  };
+  f.observation({ project: "app", session: "aaaa", title: "Opened", content: "the full memory body", createdAgo: -2000 });
+  await until("Opened");
+  await press("\r", "the full memory body");
+  await press("]", "typed live");
+  await until("prompt #1");
+  await press("[", "the full memory body");
+  await press("\x1b", "enter  open");
   child.stdin.write("q");
   assert.equal(await new Promise((resolve) => child.on("exit", resolve)), 0);
 });

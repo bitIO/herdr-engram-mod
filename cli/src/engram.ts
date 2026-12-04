@@ -38,6 +38,24 @@ export type Snapshot =
   | { project: string; events: FeedEvent[]; savedToday: number; conflict: Conflict | null }
   | { project: null; cwd: string };
 
+export type Detail = {
+  id: string; // the feed event id
+  kind: FeedEvent["kind"];
+  at: number;
+  created: number | null; // observations: first save
+  recordId: string; // observation or prompt id, or session id
+  title: string; // observations only
+  type: string;
+  topic: string;
+  scope: string;
+  project: string;
+  revision: number;
+  sessionId: string;
+  directory: string; // sessions only
+  body: string;
+  previous: { version: number; content: string } | null; // the revision before this one, if engram kept it
+};
+
 export const dbPath = (env: NodeJS.ProcessEnv = process.env) =>
   join(env.ENGRAM_DATA_DIR || join(homedir(), ".engram"), "engram.db");
 
@@ -150,5 +168,57 @@ export async function readFeed(db: string, cwd: string, limit = 100): Promise<Sn
       sessionStarted: parseUtc(r.started_at),
       sessionEnded: parseUtc(r.ended_at),
     })),
+  };
+}
+
+type DetailRow = {
+  kind: FeedEvent["kind"]; at: string | null; created: string | null; recordId: string; title: string | null;
+  type: string | null; topic: string | null; scope: string | null; project: string | null; revision: number;
+  sessionId: string; directory: string | null; body: string | null;
+};
+
+const DETAIL_SQL: Record<string, (key: string) => string> = {
+  o: (key) => `select case when deleted_at is not null then 'deleted' when revision_count > 1 then 'updated' else 'saved' end as kind,
+      coalesce(deleted_at, case when revision_count > 1 then updated_at else created_at end) as at, created_at as created,
+      cast(id as text) as recordId, title, type, topic_key as topic, scope, project, revision_count as revision,
+      session_id as sessionId, '' as directory, content as body
+    from observations where id = ${quote(key)}`,
+  p: (key) => `select 'prompt' as kind, created_at as at, null as created, cast(id as text) as recordId, '' as title,
+      '' as type, '' as topic, '' as scope, project, 0 as revision, session_id as sessionId, '' as directory, content as body
+    from user_prompts where id = ${quote(key)}`,
+  s: (key) => `select 'started' as kind, started_at as at, null as created, id as recordId, '' as title, '' as type,
+      '' as topic, '' as scope, project, 0 as revision, id as sessionId, directory, summary as body
+    from sessions where id = ${quote(key)}`,
+  e: (key) => `select 'ended' as kind, ended_at as at, null as created, id as recordId, '' as title, '' as type,
+      '' as topic, '' as scope, project, 0 as revision, id as sessionId, directory, summary as body
+    from sessions where id = ${quote(key)} and ended_at is not null`,
+};
+
+// The whole record behind a feed event; null once engram no longer has it.
+export async function readDetail(db: string, id: string): Promise<Detail | null> {
+  const [row] = await query<DetailRow>(db, DETAIL_SQL[id[0]](id.slice(2)));
+  if (!row) return null;
+  let previous: Detail["previous"] = null;
+  if (id[0] === "o" && row.revision > 1) {
+    // History is a nicety: the memory stays readable without it.
+    [previous = null] = await query<NonNullable<Detail["previous"]>>(
+      db,
+      `select version, content from observation_versions
+       where observation_id = ${quote(row.recordId)} and version < ${Math.trunc(row.revision)} order by version desc limit 1`,
+    ).catch(() => []);
+  }
+  return {
+    ...row,
+    id,
+    at: parseUtc(row.at) ?? 0,
+    created: parseUtc(row.created),
+    title: row.title ?? "",
+    type: row.type ?? "",
+    topic: row.topic ?? "",
+    scope: row.scope ?? "",
+    project: row.project ?? "",
+    directory: row.directory ?? "",
+    body: row.body ?? "",
+    previous,
   };
 }
