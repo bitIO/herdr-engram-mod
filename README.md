@@ -4,7 +4,7 @@ Read-only herdr mod that shows [engram](https://github.com/Gentleman-Programming
 
 ## CLI plugin (`cli/`)
 
-A pane with a live feed of memory activity for the active workspace's project, grouped by session: observation changes (● saved, ◐ updated, ○ deleted), saved prompts (›) and sessions (▸ started, ▪ ended). Conflicts waiting for judgment are pinned above the feed (◆).
+A sidebar token and a pane with a live feed of memory activity for the active workspace's project, grouped by session: observation changes (● saved, ◐ updated, ○ deleted), saved prompts (›) and sessions (▸ started, ▪ ended). Conflicts waiting for judgment are pinned above the feed (◆).
 
 Requires herdr >= 0.9, Node >= 24, `sqlite3` on `PATH` and engram 3.7.x. No build step, no dependencies.
 
@@ -25,6 +25,33 @@ description = "toggle engram feed"
 ```
 
 Or run it once with `herdr plugin action invoke herdr-engram.toggle`. Remove with `herdr plugin unlink herdr-engram`.
+
+### Sidebar token
+
+The plugin reports a `$engram` token on every workspace that has an engram project. Add a row for it
+in `~/.config/herdr/config.toml` and run `herdr server reload-config`:
+
+```toml
+[ui.sidebar.spaces]
+rows = [["state_icon", "workspace"], ["branch", "git_status"], ["$engram"]]
+```
+
+After linking the plugin, focus another workspace (or restart the herdr server) to start it.
+
+| State | Token |
+| --- | --- |
+| calm | `engram ● 9 saved/1h  ▸ 2 live  sync ok` |
+| pending conflict (newest titles) | `engram ◆ 1 conflict: “Watch the WAL file, don't poll” vs “Poll engram.db every…”` |
+| sync degraded | `engram sync degraded: 14 behind  ● 9 saved/1h  ▸ 2 live` |
+| sync failing | `engram sync failing: 12 waiting  ● 9 saved/1h  ▸ 2 live` |
+
+Saves and conflicts are the workspace project's (the one of its first pane in an engram project); sync
+is engram's cloud sync, omitted if there is none. A live session has not ended and had activity in the
+last 30 minutes. The token is plain text (80 characters at most) and the sidebar truncates it to its width.
+
+One background process per herdr server, run as the plugin's startup or `workspace.focused` hook, polls
+every 10 s, also while the pane is closed. It exits with the server, or within about a minute of the
+plugin being disabled or unlinked; tokens expire 30 s after it stops.
 
 ### Usage
 

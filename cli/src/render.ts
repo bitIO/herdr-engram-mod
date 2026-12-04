@@ -1,5 +1,5 @@
 // Pure ANSI rendering of the feed, following specs/cli.html.
-import type { Conflict, Detail, FeedEvent, Snapshot } from "./engram.ts";
+import type { Activity, Conflict, Detail, FeedEvent, Snapshot, Sync } from "./engram.ts";
 
 export type View = {
   snapshot: Snapshot | null;
@@ -67,6 +67,27 @@ function paint(line: Line, width: number, selected: boolean): string {
 const shortSession = (id: string) => (id.startsWith("manual-") ? id : id.replace(/^ses_/, "").slice(0, 4) || "?");
 
 const plain = (text: string) => clean(text.replace(/\*\*|#+ /g, ""));
+
+const TOKEN_MAX = 80; // herdr's limit for a token value
+
+// The sidebar token, with the exact strings of specs/cli.html: an attention state leads so it survives truncation.
+export function token({ saved, live, conflict }: Activity, sync: Sync): string {
+  const attention = !sync || sync.state === "ok" ? "" : `sync ${sync.state}: ${sync.waiting} ${sync.state === "failing" ? "waiting" : "behind"}`;
+  let value: string;
+  if (conflict) {
+    const head = `engram ${GLYPH.conflict} ${conflict.total} ${conflict.total === 1 ? "conflict" : "conflicts"}: `;
+    const tail = attention && `  ${attention}`;
+    const room = TOKEN_MAX - textWidth(`${head}“” vs “”${tail}`);
+    const [title, old] = [plain(conflict.title), plain(conflict.oldTitle)];
+    // The newer title gets the room; the older one keeps at least 40% if it needs it.
+    const first = fit(title, Math.max(room - Math.min(textWidth(old), Math.floor(room * 0.4)), 1));
+    value = `${head}“${first}” vs “${fit(old, Math.max(room - textWidth(first), 1))}”${tail}`;
+  } else {
+    const calm = [`${GLYPH.saved} ${saved} saved/1h`, live ? `${GLYPH.started} ${live} live` : "", sync?.state === "ok" ? "sync ok" : ""];
+    value = `engram ${[attention, ...calm].filter(Boolean).join("  ")}`;
+  }
+  return [...value].slice(0, TOKEN_MAX).join("");
+}
 
 function label(e: FeedEvent): string {
   if (e.kind === "prompt") return `"${clean(e.title)}"`;

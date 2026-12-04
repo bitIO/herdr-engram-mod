@@ -71,6 +71,6 @@ test("toggle action opens the feed for the workspace, then closes it", () => {
 test("manifest entrypoints exist", () => {
   const manifest = readFileSync(join(root, "herdr-plugin.toml"), "utf8");
   const scripts = [...manifest.matchAll(/command = \["node", "([^"]+)"\]/g)].map((m) => m[1]);
-  assert.deepEqual(scripts, ["src/toggle.ts", "src/pane.ts"]);
+  assert.deepEqual(scripts, ["src/token.ts", "src/token.ts", "src/toggle.ts", "src/pane.ts"]);
   for (const script of scripts) assert.equal(spawnSync(process.execPath, ["--check", script], { cwd: root }).status, 0);
 });
