@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>herdr engram mod — mockups</title>
+<link rel="icon" href="data:,">
+<style>
+  /* Only what GPUI draws natively: flex, solid fills, 1px borders, rounded rects, text, svg icons. */
+  :root {
+    color-scheme: dark;
+    --page: #202226;
+    --panel: #1b1c20; --raise: #24262b; --line: #313339; --line-soft: #2a2c31;
+    --text: #e7e8eb; --muted: #8e9198; --faint: #5f626a;
+    --obs: #5fb0ae; --session: #6f9ee0; --prompt: #ab8ad8; --conflict: #ec7b5d;
+    --ok: #82b48c; --warn: #d9ae5f; --fail: #e0625b;
+    --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+    --mono: "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 13px/1.4 var(--ui); }
+  header.page { display: flex; gap: 24px; align-items: baseline; padding: 20px 32px 8px; }
+  header.page h1 { font-size: 15px; font-weight: 600; margin: 0; }
+  header.page nav { display: flex; gap: 16px; font-size: 13px; }
+  a { color: #8fb8d8; }
+  a:focus-visible { outline: 2px solid #8fb8d8; outline-offset: 2px; }
+  .intro { padding: 0 32px 16px; max-width: 72ch; color: #9a9da4; }
+  main { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px 28px; padding: 8px 32px 48px; }
+  figure { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+  figcaption { color: #9a9da4; max-width: 380px; }
+  figcaption b { color: var(--text); font-weight: 600; margin-right: 6px; }
+
+  /* ---------- block ---------- */
+  .block { width: 380px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; overflow: hidden; }
+  .hd { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; }
+  .hd .name { font-weight: 600; font-size: 14px; }
+  .chip { border: 1px solid var(--line); background: var(--raise); color: var(--muted); border-radius: 6px; padding: 1px 7px; font-size: 12px; }
+  .chip.on { color: var(--text); }
+  .hd .ver { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .hd .x { color: var(--muted); font-size: 15px; line-height: 1; padding-left: 6px; }
+  .tabs { display: flex; gap: 16px; padding: 0 14px; border-bottom: 1px solid var(--line); align-items: flex-end; }
+  .tab { padding: 6px 0 7px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab.on { color: var(--text); border-bottom-color: var(--text); }
+  .tab .n { color: var(--conflict); margin-left: 3px; }
+  .seg { margin-left: auto; margin-bottom: 6px; display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .seg span { padding: 1px 8px; color: var(--muted); }
+  .seg span.on { background: var(--raise); color: var(--text); }
+  .seg span + span { border-left: 1px solid var(--line); }
+
+  .attn { margin: 12px 14px 0; display: flex; gap: 10px; padding: 10px 12px; border: 1px solid #5a3429; background: #2a1f1c; border-radius: 8px; }
+  .attn .t { font-weight: 600; font-size: 14px; }
+  .attn .s { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .attn .chev { margin-left: auto; align-self: center; color: var(--muted); }
+
+  .counts { margin: 12px 14px 4px; display: flex; border: 1px solid var(--line); border-radius: 8px; }
+  .counts div { flex: 1; text-align: center; padding: 6px 0 5px; }
+  .counts div + div { border-left: 1px solid var(--line); }
+  .counts b { display: block; font-weight: 500; font-size: 15px; }
+  .counts span { color: var(--muted); font-size: 11.5px; }
+  .counts .hot b, .counts .hot span { color: var(--conflict); }
+
+  .label { padding: 14px 14px 6px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+
+  /* session group: header + rail + cards */
+  .sess { display: flex; align-items: center; gap: 8px; padding: 2px 14px 6px; }
+  .sess .agent { font-weight: 600; }
+  .sess .smeta { color: var(--muted); font-size: 12px; }
+  .sess .proj { margin-left: auto; color: var(--text); font-size: 12px; }
+  .sess .live { color: var(--ok); font-size: 12px; }
+  .rail { margin: 0 14px 6px 21px; padding-left: 12px; border-left: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+  .rail.end { padding-bottom: 2px; }
+
+  .card { display: flex; gap: 9px; padding: 8px 10px; background: var(--raise); border: 1px solid var(--line-soft); border-radius: 7px; }
+  .card.sel { border-color: #5d606a; }
+  .card.pending { border-color: #5a3429; }
+  .card .dot { width: 8px; height: 8px; border-radius: 4px; margin-top: 5px; flex: none; }
+  .card .dot.hollow { background: transparent !important; border: 1.5px solid var(--obs); }
+  .card .dot.half { background: var(--obs); border: 1.5px solid var(--obs); box-sizing: border-box; }
+  .card .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .card .l1 { display: flex; gap: 6px; align-items: baseline; }
+  .card .kind { font-size: 12px; flex: none; }
+  .card .title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .when { margin-left: auto; color: var(--faint); font-size: 12px; flex: none; padding-left: 6px; }
+  .card .l2 { color: var(--muted); font-size: 12px; display: flex; gap: 10px; }
+  .card .l2 code { font: 11.5px var(--mono); color: #b5b8bf; }
+  .card .l3 { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .chev { color: var(--faint); align-self: center; }
+  .k-obs { color: var(--obs); } .bg-obs { background: var(--obs); }
+  .k-ses { color: var(--session); } .bg-ses { background: var(--session); }
+  .k-pr { color: var(--prompt); } .bg-pr { background: var(--prompt); }
+  .k-cf { color: var(--conflict); } .bg-cf { background: var(--conflict); }
+  .more { color: var(--muted); font-size: 12px; padding: 2px 0 0 2px; }
+
+  .ft { margin-top: 8px; display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+  .ft .dotp { width: 7px; height: 7px; border-radius: 4px; }
+  .ft .r { margin-left: auto; }
+
+  /* detail */
+  .back { display: flex; align-items: center; gap: 6px; padding: 10px 14px 0; color: var(--muted); font-size: 12px; }
+  .dtitle { padding: 8px 14px 0; display: flex; gap: 9px; }
+  .dtitle h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
+  .meta { margin: 12px 14px 0; display: grid; grid-template-columns: 74px 1fr; row-gap: 4px; font-size: 12px; }
+  .meta dt { color: var(--muted); } .meta dd { margin: 0; }
+  .meta code { font: 11.5px var(--mono); }
+  .content { margin: 12px 14px 0; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; color: #cfd1d6; line-height: 1.5; }
+  .content p { margin: 0; }
+  .rel { margin: 14px 14px 0; padding: 10px 12px; border: 1px solid #5a3429; background: #2a1f1c; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+  .rel .row { display: flex; gap: 8px; align-items: baseline; }
+  .rel .lbl { color: var(--muted); width: 74px; flex: none; }
+  .bar { display: flex; height: 4px; border-radius: 2px; background: var(--line); width: 120px; overflow: hidden; align-self: center; }
+  .bar i { display: block; background: var(--conflict); }
+  .note { margin: 12px 14px 14px; color: var(--muted); font-size: 12px; }
+
+  /* toasts */
+  .toast { width: 340px; display: flex; gap: 10px; padding: 11px 12px; background: var(--raise); border: 1px solid var(--line); border-radius: 10px; }
+  .toast .ic { width: 22px; height: 22px; border-radius: 6px; flex: none; display: flex; align-items: center; justify-content: center; }
+  .toast .tt { font-weight: 600; }
+  .toast .ts { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .toast .x { margin-left: auto; color: var(--faint); }
+  .toast.cf { border-color: #5a3429; }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .trans { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 12px; }
+  .pill { border-radius: 5px; padding: 0 6px; border: 1px solid var(--line); }
+
+  /* dock */
+  .dock { display: flex; gap: 10px; padding: 10px 14px 12px; background: #3a3c42; border: 1px solid #4a4c52; border-radius: 18px; align-items: flex-end; }
+  .app { width: 56px; height: 56px; border-radius: 13px; position: relative; display: flex; align-items: center; justify-content: center; }
+  .badge { position: absolute; top: -5px; right: -5px; min-width: 20px; height: 20px; border-radius: 10px; background: #e5483f; color: #fff; font-size: 12px; font-weight: 600; display: flex; align-items: center; justify-content: center; padding: 0 5px; }
+  .dock .run { width: 4px; height: 4px; border-radius: 2px; background: #cfd1d6; margin: 4px auto 0; }
+  .dockcol { display: flex; flex-direction: column; }
+
+  /* ---- merged additions (C conflict card, C detail, A toasts, C dock) ---- */
+  .intro { margin: 0; }
+  .tabs { padding-bottom: 0; }
+  .strip { display: flex; align-items: center; gap: 6px; padding: 9px 14px 0; color: var(--muted); font-size: 12px; }
+  .strip .r { margin-left: auto; color: var(--session); }
+  .strip .dotp { width: 7px; height: 7px; border-radius: 4px; background: var(--ok); }
+  .att { margin: 12px 14px 0; border: 1px solid #5a3429; background: #2a1f1c; border-radius: 8px; padding: 10px 12px; }
+  .att .t { display: flex; gap: 8px; align-items: center; }
+  .att h3 { margin: 0; font-size: 14px; font-weight: 600; }
+  .att .ico { width: 18px; height: 18px; border-radius: 9px; border: 1.5px solid var(--conflict); color: var(--conflict); display: flex; align-items: center; justify-content: center; flex: none; }
+  .att .pair { margin: 8px 0 0 26px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+  .att .pair div { display: flex; gap: 8px; }
+  .att .pair i { font-style: normal; color: var(--muted); width: 26px; flex: none; }
+  .att .pair span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .att .am { margin: 8px 0 0 26px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .att .am .rl { color: var(--conflict); }
+  .att .bar { background: #4a2e28; width: 64px; }
+  .mini { display: flex; align-items: center; gap: 8px; margin: 10px 14px 0; padding: 6px 10px; border: 1px solid #5a3429; background: #2a1f1c; border-radius: 6px; font-size: 12px; }
+  .dt .back { border-top: 1px solid var(--line); margin-top: 10px; padding: 8px 14px; }
+  .dt .back .r { margin-left: auto; }
+  .dt h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.3; }
+  .dtitle { padding: 4px 14px 10px; }
+  .kv { display: grid; grid-template-columns: 62px 1fr; gap: 4px 8px; padding: 0 14px 12px; font-size: 12px; margin: 0; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; }
+  .dbody { padding: 12px 14px 4px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.55; color: #d6d7da; }
+  .dbody p { margin: 0 0 10px; }
+  code { font: 11.5px var(--mono); background: var(--raise); border-radius: 4px; padding: 0 4px; }
+  .rev { margin: 4px 14px 14px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; color: var(--muted); }
+  .rev b { color: var(--ok); font-weight: 500; }
+  /* toasts (A) */
+  .toast { border-left: 3px solid var(--conflict); }
+  .toast .ico { flex: none; width: 18px; height: 18px; border-radius: 9px; border: 1.5px solid currentColor; display: flex; align-items: center; justify-content: center; }
+  .toast .tb { flex: 1; min-width: 0; }
+  .toast .tt { display: flex; justify-content: space-between; margin-bottom: 4px; }
+  .toast .tt .muted { font-weight: 400; font-size: 11px; color: var(--muted); }
+  .toast .tl { display: flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .toast .tl i { width: 6px; height: 6px; border-radius: 3px; flex: none; }
+  .toast .rl { color: var(--conflict); font-size: 11px; padding: 2px 0 2px 14px; }
+  .toast .small { margin-top: 4px; color: #b5b8bf; font-size: 12px; }
+  .toast .x { align-self: flex-start; color: var(--faint); }
+  .toast.cf { color: var(--conflict); } .toast.cf .tt, .toast.cf .tl, .toast.cf .small { color: var(--text); }
+  .toast.cf .tl { color: var(--text); } .toast.cf .small { color: #b5b8bf; }
+  .toast.warn { border-left-color: var(--warn); color: var(--warn); }
+  .toast.fail { border-left-color: var(--fail); color: var(--fail); }
+  .toast.ok { border-left-color: var(--ok); color: var(--ok); }
+  .toast .tt { color: var(--text); } .toast .small { color: #b5b8bf; }
+  /* dock (C) */
+  .dock { align-items: flex-start; gap: 18px; padding: 14px 22px 8px; width: max-content; max-width: 100%; }
+  .dock .app { width: 64px; height: 64px; border-radius: 15px; background: #17181b; border: 1px solid #4a4c52; }
+  .dock .badge { top: -6px; right: -6px; min-width: 22px; height: 22px; border-radius: 11px; background: #ff453a; font-size: 13px; padding: 0 6px; }
+  .dock .lbl { text-align: center; color: #bbb; font-size: 11px; margin-top: 6px; max-width: 80px; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>herdr engram mod — mockups</h1>
+  <nav><a href="index.html">All mockups</a><a href="cli.html">herdr TUI version</a></nav>
+</header>
+<p class="intro">herdr-app sidebar block, final merged design. Kinds use the same glyphs and colors as the TUI: saved, updated and deleted in teal, prompts in violet, sessions in blue, coral for conflicts only. Sync is shown as words (ok, degraded, failing). The mod reads memory and never changes it, so there are no action buttons. Data is fictional.</p>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-engram" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2.2" fill="currentColor"/><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3" stroke="currentColor" stroke-width="1.4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M10 3.5 5.5 8 10 12.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-diamond" viewBox="0 0 16 16"><path d="M8 1.8 14.2 8 8 14.2 1.8 8Z" fill="currentColor"/></symbol>
+  <symbol id="i-sync" viewBox="0 0 16 16"><path d="M13 6.5A5 5 0 0 0 3.6 5M3 9.5A5 5 0 0 0 12.4 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M13.5 3v3.5H10M2.5 13V9.5H6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<main>
+<figure>
+  <figcaption><b>1 · Block, current project, conflict pending</b>Feed grouped by session. The conflict card is pinned above the counts and is not repeated as a card below.</figcaption>
+  <section class="block" aria-label="engram block, current project">
+    <div class="hd">
+      <svg width="16" height="16" class="k-obs"><use href="#i-engram"/></svg>
+      <span class="name">engram</span><span class="chip">herdr-engram</span>
+      <span class="ver">v0.1.0</span><span class="x" aria-label="Close">×</span>
+    </div>
+    <div class="tabs">
+      <span class="tab on">Feed</span>
+      <div class="seg"><span class="on">Project</span><span>All</span></div>
+    </div>
+    <div class="att">
+      <div class="t"><span class="ico"><svg width="10" height="10"><use href="#i-diamond"/></svg></span><h3>1 conflict waiting for judgment</h3></div>
+      <div class="pair"><div><i>new</i><span>Watch the WAL file, don't poll</span></div><div><i>old</i><span style="color:var(--muted)">Poll engram.db every 2s</span></div></div>
+      <div class="am"><span class="rl">supersedes</span><span class="bar"><i style="width:82%"></i></span><span>0.82</span><span>arch/live-feed</span></div>
+    </div>
+    <div class="counts"><div><b>12</b><span>Saved</span></div><div><b>4</b><span>Updated</span></div><div><b>7</b><span>Prompts</span></div><div><b>2</b><span>Sessions</span></div><div class="hot"><b>1</b><span>Conflicts</span></div></div>
+    <div class="label">Now</div>
+    <div class="sess"><span class="dotp bg-ses" style="width:7px;height:7px;border-radius:4px"></span><span class="agent">claude-code</span><span class="smeta">session 4f2a, started 6m ago</span><span class="live" style="margin-left:auto">live</span></div>
+    <div class="rail">
+      <div class="card sel"><span class="dot bg-obs"></span><div class="body">
+        <div class="l1"><span class="kind k-obs">Saved</span><span class="title">Watch the WAL file, don't poll</span><span class="when">18s</span></div>
+        <div class="l2"><span>decision</span><code>arch/live-feed</code><span>rev 1</span></div>
+        <div class="l3">fs.watch on engram.db-wal fires once per commit, so the feed only…</div>
+      </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
+      <div class="card"><span class="dot bg-pr"></span><div class="body">
+        <div class="l1"><span class="kind k-pr">Prompt</span><span class="title"><span style="font-weight:400">"show conflicts first in the token"</span></span><span class="when">2m</span></div>
+      </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
+      <div class="card"><span class="dot half"></span><div class="body">
+        <div class="l1"><span class="kind k-obs">Updated</span><span class="title">sqlite3 -readonly hits SQLITE_BUSY in WAL</span><span class="when">4m</span></div>
+        <div class="l2"><span>bugfix</span><code>bug/sqlite-busy</code><span>rev 3</span></div>
+      </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
+    </div>
+    <div class="label">Last hour</div>
+    <div class="sess"><span class="dotp " style="width:7px;height:7px;border-radius:4px;border:1.5px solid var(--session)"></span><span class="agent">opencode</span><span class="smeta">session 9c1e, ended 41m ago</span></div>
+    <div class="rail end">
+      <div class="card"><span class="dot bg-ses" style="border-radius:2px"></span><div class="body">
+        <div class="l1"><span class="kind k-ses">Ended</span><span class="title" style="font-weight:400">Mapped engram schema, drafted token</span><span class="when">41m</span></div>
+      </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
+      <div class="card"><span class="dot bg-obs"></span><div class="body">
+        <div class="l1"><span class="kind k-obs">Saved</span><span class="title">Token overflowed past 80 cols</span><span class="when">52m</span></div>
+        <div class="l2"><span>bugfix</span><code>ui/token</code><span>rev 1</span></div>
+      </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
+      <div class="more">2 more in this session</div>
+    </div>
+    <div class="ft"><span class="dotp" style="background:var(--ok)"></span>Sync ok<span class="r">last change 18s ago</span></div>
+  </section>
+</figure>
+<figure>
+  <figcaption><b>2 · Block, all projects</b>Same block after All. Each session header names its project. The counts cover every project.</figcaption>
+  <section class="block" aria-label="engram block, all projects">
+    <div class="hd">
+      <svg width="16" height="16" class="k-obs"><use href="#i-engram"/></svg>
+      <span class="name">engram</span><span class="chip on">all projects</span>
+      <span class="ver">v0.1.0</span><span class="x" aria-label="Close">×</span>
+    </div>
+    <div class="tabs">
+      <span class="tab on">Feed</span>
+      <div class="seg"><span>Project</span><span class="on">All</span></div>
+    </div>
+    <div class="counts"><div><b>16</b><span>Saved</span></div><div><b>5</b><span>Updated</span></div><div><b>9</b><span>Prompts</span></div><div><b>3</b><span>Sessions</span></div><div class="hot"><b>1</b><span>Conflicts</span></div></div>
+    <div class="label">Now</div>
+    <div class="sess"><span class="dotp bg-ses" style="width:7px;height:7px;border-radius:4px"></span><span class="agent">claude-code</span><span class="smeta"></span><span class="live">live</span><span class="proj">herdr-engram</span></div>
+    <div class="rail">
+      <div class="card pending sel"><span class="dot bg-cf"></span><div class="body">
+        <div class="l1"><span class="kind k-cf">Conflict</span><span class="title">Watch the WAL file, don't poll</span><span class="when">18s</span></div>
+        <div class="l2"><span>supersedes? Poll engram.db every 2s</span><span class="k-cf">0.82</span></div>
+      </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
+      <div class="more">4 more in this session</div>
+    </div>
+    <div class="sess"><span class="dotp bg-ses" style="width:7px;height:7px;border-radius:4px"></span><span class="agent">codex</span><span class="smeta"></span><span class="live">live</span><span class="proj">api-gateway</span></div>
+    <div class="rail">
+      <div class="card"><span class="dot bg-obs"></span><div class="body">
+        <div class="l1"><span class="kind k-obs">Saved</span><span class="title">Rate limits live in Redis</span><span class="when">1m</span></div>
+        <div class="l2"><span>decision</span><code>arch/rate-limit</code><span>rev 2</span></div>
+        <div class="l3">In-process buckets reset on every deploy, so clients saw…</div>
+      </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
+      <div class="card"><span class="dot bg-pr"></span><div class="body">
+        <div class="l1"><span class="kind k-pr">Prompt</span><span class="title"><span style="font-weight:400">"why do 429s spike after deploys"</span></span><span class="when">3m</span></div>
+      </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
+    </div>
+    <div class="label">Last hour</div>
+    <div class="sess"><span class="dotp " style="width:7px;height:7px;border-radius:4px;border:1.5px solid var(--session)"></span><span class="agent">claude-code</span><span class="smeta">ended 33m ago</span><span class="proj">dotfiles</span></div>
+    <div class="rail end">
+      <div class="card"><span class="dot bg-obs"></span><div class="body">
+        <div class="l1"><span class="kind k-obs">Saved</span><span class="title">zsh: lazy-load nvm</span><span class="when">35m</span></div>
+        <div class="l2"><span>config</span><code>config/shell</code><span>personal</span></div>
+      </div><svg width="12" height="12" class="chev"><use href="#i-chev"/></svg></div>
+    </div>
+    <div class="ft"><span class="dotp" style="background:var(--ok)"></span>Sync ok<span class="r">3 projects active today</span></div>
+  </section>
+</figure>
+<figure>
+  <figcaption><b>3 · Event detail</b>Opened from a card. Sync and conflict status stay pinned above the observation.</figcaption>
+  <section class="block dt" aria-label="observation detail">
+    <div class="hd">
+      <svg width="16" height="16" class="k-obs"><use href="#i-engram"/></svg>
+      <span class="name">engram</span><span class="chip">herdr-engram</span>
+      <span class="ver">v0.1.0</span><span class="x" aria-label="Close">×</span>
+    </div>
+    <div class="strip"><span class="dotp"></span>Sync ok, pushed 3s ago<span class="r">▸ 2 live</span></div>
+    <div class="mini"><span class="k-cf"><svg width="11" height="11" style="display:block"><use href="#i-diamond"/></svg></span><span>1 conflict waiting for judgment</span></div>
+    <div class="back"><svg width="12" height="12"><use href="#i-back"/></svg><span>Feed</span><span class="r">Observation #4127</span></div>
+    <div class="dtitle"><span class="dot half" style="width:8px;height:8px;border-radius:4px;margin-top:6px;flex:none;border:1.5px solid var(--obs);background:var(--obs)"></span><h2>sqlite3 -readonly hits SQLITE_BUSY in WAL</h2></div>
+    <dl class="kv">
+      <dt>Event</dt><dd><span class="k-obs">Updated</span> 4m ago</dd>
+      <dt>Type</dt><dd>bugfix</dd>
+      <dt>Topic</dt><dd>bug/sqlite-busy</dd>
+      <dt>Project</dt><dd>herdr-engram, project scope</dd>
+      <dt>Saved</dt><dd>2026-12-04 14:28:07 UTC <span style="color:var(--muted)">(by claude-code)</span></dd>
+      <dt>Created</dt><dd>2026-12-02 09:41:55 UTC</dd>
+      <dt>Revision</dt><dd>3</dd>
+    </dl>
+    <div class="dbody">
+      <p>The pane polls engram.db with <code>sqlite3 -readonly</code> every 1500 ms. While an agent session is writing, WAL checkpoints make some reads fail with SQLITE_BUSY (exit 5) and the feed shows an empty frame.</p>
+      <p>Fix: pass <code>-cmd ".timeout 250"</code> so the reader waits on the lock instead of failing, and keep the last good snapshot on screen when a poll still errors. Never open the db read-write to clear the lock.</p>
+      <p>Verified with two parallel claude-code sessions saving every few seconds: 0 empty frames over 20 minutes, p95 poll 18 ms.</p>
+    </div>
+    <div class="rev">Rev 2 → 3 &nbsp;<b>Added the 250 ms timeout and the snapshot fallback</b></div>
+  </section>
+</figure>
+<figure>
+  <figcaption><b>4 · Conflict toast</b>Shown once when a conflict appears. Clicking it opens the block.</figcaption>
+  <div class="toast cf" role="status">
+    <span class="ico"><svg width="9" height="9"><use href="#i-diamond"/></svg></span>
+    <div class="tb">
+      <div class="tt">Conflict in herdr-engram <span class="muted">now</span></div>
+      <div class="tl"><i style="background:var(--obs)"></i>Watch the WAL file, don't poll</div>
+      <div class="rl">supersedes, confidence 0.82</div>
+      <div class="tl" style="color:var(--muted)"><i style="background:var(--faint)"></i>Poll engram.db every 2s</div>
+      <div class="small">Waiting for judgment from your agent.</div>
+    </div>
+    <span class="x">×</span>
+  </div>
+  <figcaption style="margin-top:24px"><b>5 · Sync toasts</b>Shown only when sync health changes state. Failing stays until sync recovers.</figcaption>
+  <div class="stack"><div class="toast warn" role="status">
+      <span class="ico"><svg width="11" height="11"><use href="#i-sync"/></svg></span>
+      <div class="tb"><div class="tt">Sync degraded <span class="muted">now</span></div><div class="small">14 mutations are behind the cloud. They sync on their own once the connection is back.</div></div>
+      <span class="x">×</span>
+    </div><div class="toast fail" role="status">
+      <span class="ico"><svg width="11" height="11"><use href="#i-sync"/></svg></span>
+      <div class="tb"><div class="tt">Sync failing <span class="muted">now</span></div><div class="small">engram cloud returned 401 Unauthorized. 12 local mutations are waiting. Run <code>engram cloud login</code> to reconnect.</div></div>
+      <span class="x">×</span>
+    </div><div class="toast ok" role="status">
+      <span class="ico"><svg width="11" height="11"><use href="#i-sync"/></svg></span>
+      <div class="tb"><div class="tt">Sync caught up <span class="muted">now</span></div><div class="small">Was 14 mutations behind for 3m. All changes are synced.</div></div>
+      <span class="x">×</span>
+    </div></div>
+  <figcaption style="margin-top:24px"><b>6 · Dock icon with badge</b>The badge counts open conflicts, plus 1 while sync is failing. No badge at zero.</figcaption>
+  <div class="dock" role="img" aria-label="macOS Dock with the herdr-app icon in three states"><div class="dockcol"><div class="app"><svg width="30" height="30" viewBox="0 0 16 16"><rect x="2" y="2.5" width="4" height="11" rx="1" fill="#6f9ee0"/><rect x="7" y="2.5" width="7" height="5" rx="1" fill="#5fb0ae"/><rect x="7" y="8.5" width="7" height="5" rx="1" fill="#e7e8eb"/></svg></div><div class="run"></div><div class="lbl">all well</div></div><div class="dockcol"><div class="app"><svg width="30" height="30" viewBox="0 0 16 16"><rect x="2" y="2.5" width="4" height="11" rx="1" fill="#6f9ee0"/><rect x="7" y="2.5" width="7" height="5" rx="1" fill="#5fb0ae"/><rect x="7" y="8.5" width="7" height="5" rx="1" fill="#e7e8eb"/></svg><span class="badge">1</span></div><div class="run"></div><div class="lbl">1 open conflict</div></div><div class="dockcol"><div class="app"><svg width="30" height="30" viewBox="0 0 16 16"><rect x="2" y="2.5" width="4" height="11" rx="1" fill="#6f9ee0"/><rect x="7" y="2.5" width="7" height="5" rx="1" fill="#5fb0ae"/><rect x="7" y="8.5" width="7" height="5" rx="1" fill="#e7e8eb"/></svg><span class="badge">2</span></div><div class="run"></div><div class="lbl">1 conflict, sync failing</div></div></div>
+</figure>
+</main>
+</body>
+</html>

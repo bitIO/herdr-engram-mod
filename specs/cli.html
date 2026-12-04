@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>herdr engram mod — mockups</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #202226; color: #c9cbd0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { display: flex; gap: 24px; align-items: baseline; padding: 20px 32px 8px; flex-wrap: wrap; }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; color: #eceef1; }
+  header nav { display: flex; gap: 16px; font-size: 13px; }
+  a { color: #8fb8d8; }
+  a:focus-visible { outline: 2px solid #8fb8d8; outline-offset: 2px; }
+  .intro { padding: 0 32px 16px; max-width: 72ch; color: #9a9da4; font-size: 13px; margin: 0; }
+  main { display: flex; flex-wrap: wrap; gap: 32px 28px; padding: 8px 32px 48px; }
+  figure { margin: 0; max-width: 100%; }
+  figcaption { margin-bottom: 8px; font-size: 13px; color: #9a9da4; max-width: 72ch; }
+  figcaption b { color: #eceef1; font-weight: 600; margin-right: 6px; }
+  pre { margin: 0; padding: 6px 8px; background: #121417; color: #d0d0d0;
+    font: 12px/1.3 "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+    font-variant-ligatures: none; overflow-x: auto; }
+  .w { display: inline-block; width: 1ch; text-align: center; overflow: visible; }
+  /* xterm-256 approximations */
+  .b { font-weight: 700; color: #eeeeee; }
+  .d { color: #767676; }
+  .t { color: #5fafaf; } .u { color: #5f87d7; } .m { color: #af87d7; }
+  .c { color: #ff875f; } .y { color: #d7af5f; } .r { color: #d75f5f; } .g { color: #87af87; }
+  .k { background: #3a3a3a; color: #d0d0d0; }
+  .sel { background: #262a33; }
+</style>
+</head>
+<body>
+<header>
+  <h1>herdr engram mod — mockups</h1>
+  <nav><a href="index.html">All mockups</a><a href="app.html">herdr-app version</a></nav>
+</header>
+<p class="intro">herdr TUI, final merged design. Fixed 100-column grid, 256 colors, bold, dim, box-drawing. The mod only reads memory, so no frame has an action on it. Data is fictional.</p>
+<main>
+<figure>
+  <figcaption><b>1 · Feed, current project, conflict pending</b>Cards grouped by session. The conflict card is pinned above the feed and is not repeated as a card below.</figcaption>
+  <pre> <span class="b">herdr</span>                              <span class="d">┌─ </span><span class="b">engram </span><span class="d">────────────────────────────────────── </span><span class="d">herdr-engram</span><span class="d"> ─┐</span>
+                                    <span class="d">│</span> <span class="d">scope</span> <span class="b">herdr-engram</span>  <span class="d">a for all projects</span>               <span class="g">sync ok</span> <span class="d">│</span>
+ <span class="d">workspaces</span>                         <span class="d">│</span> <span class="d">grouped by session</span>                 <span class="d">12 saved today  1 pending</span> <span class="d">│</span>
+<span class="c sel"><span class="w">▌</span></span><span class="b sel">herdr-engram</span><span class="sel">                       </span><span class="d">│</span>                                                              <span class="d">│</span>
+   <span class="d">claude-code</span>  <span class="g">working</span>             <span class="d">│</span> <span class="c">┏━ <span class="w">◆</span> 1 conflict waiting for judgment </span><span class="c">━━━━━━━━━━━━━━━━━━━━━━┓</span> <span class="d">│</span>
+   <span class="d">opencode</span>     <span class="d">idle</span>                <span class="d">│</span> <span class="c">┃</span> <span class="d">new</span>  <span class="b">Watch the WAL file, don't poll</span>    <span class="d">decision  18s ago</span> <span class="c">┃</span> <span class="d">│</span>
+  engram <span class="c"><span class="w">◆</span> 1 conflict</span>: <span class="w">“</span>Watch the W<span class="w">…</span><span class="d">│</span> <span class="c">┃</span> <span class="d">old</span>  Poll engram.db every 2s             <span class="d">decision  #1203</span> <span class="c">┃</span> <span class="d">│</span>
+                                    <span class="d">│</span> <span class="c">┃</span>      <span class="c">supersedes</span>  <span class="d">conf</span> <span class="c b">0.82</span> <span class="c"><span class="w">█</span><span class="w">█</span><span class="w">█</span><span class="w">█</span><span class="w">█</span><span class="w">█</span><span class="w">█</span><span class="w">█</span></span><span class="d"><span class="w">░</span><span class="w">░</span></span>     <span class="d">arch/live-feed</span> <span class="c">┃</span> <span class="d">│</span>
+ api-gateway                        <span class="d">│</span> <span class="c">┃</span>      <span class="d">Judge it in your agent. This view is read-only.</span>     <span class="c">┃</span> <span class="d">│</span>
+   <span class="d">codex</span>        <span class="g">working</span>             <span class="d">│</span> <span class="c">┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛</span> <span class="d">│</span>
+  engram <span class="t"><span class="w">●</span> 3 saved/1h</span>  <span class="u"><span class="w">▸</span> 1 live</span>  sy<span class="w">…</span><span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span> <span class="b">Now</span>                                                          <span class="d">│</span>
+ dotfiles                           <span class="d">│</span>  <span class="u">┌ claude-code</span>  <span class="d">session 4f2a  live  6m</span>                       <span class="d">│</span>
+   <span class="d">zsh</span>                              <span class="d">│</span> <span class="u">│</span>                                                            <span class="d">│</span>
+  engram <span class="t"><span class="w">●</span> 1 saved/1h</span>  <span class="g">sync ok</span>      <span class="d">│</span><span class="sel"> </span><span class="sel u">│</span><span class="sel"> </span><span class="sel t"><span class="w">●</span> saved  </span><span class="sel">  </span><span class="sel b">Watch the WAL file, don't poll</span><span class="sel">             </span><span class="sel d">18s</span><span class="sel">  </span><span class="d">│</span>
+                                    <span class="d">│</span><span class="sel"> </span><span class="sel u">│</span><span class="sel"> </span><span class="sel">  </span><span class="sel d">decision  arch/live-feed  rev 1</span><span class="sel">                        </span><span class="sel">  </span><span class="d">│</span>
+ scratch                            <span class="d">│</span><span class="sel"> </span><span class="sel u">│</span><span class="sel"> </span><span class="sel">  </span><span class="sel d">"fs.watch on engram.db-wal fires once per commit<span class="w">…</span>"</span><span class="sel">     </span><span class="sel">  </span><span class="d">│</span>
+   <span class="d">claude-code</span>  <span class="y">waiting</span>             <span class="d">│</span> <span class="u">│</span>                                                            <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">│</span> <span class="m"><span class="w">›</span> prompt </span>   "show conflicts first in the token"        <span class="d">2m</span>  <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">│</span>                                                            <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">│</span> <span class="t"><span class="w">◐</span> updated</span>  <span class="b">sqlite3 -readonly hits SQLITE_BUSY in WAL</span>   <span class="d">4m</span>  <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">│</span>   <span class="d">bugfix  bug/sqlite-busy  rev 3</span>                           <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">│</span>                                                            <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">└</span> <span class="u"><span class="w">▸</span> started </span>  <span class="d">claude-code in herdr-engram</span>                <span class="d">6m</span>  <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span> <span class="b">Last hour</span>                                                    <span class="d">│</span>
+                                    <span class="d">│</span>  <span class="u">┌ opencode</span>  <span class="d">session 9c1e  ended  58m long</span>                   <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">│</span> <span class="u"><span class="w">▪</span> ended   </span>  "Mapped engram schema, drafted token"     <span class="d">41m</span>  <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">│</span>                                                            <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">│</span> <span class="t"><span class="w">●</span> saved  </span>  <span class="b">Token overflowed past 80 cols</span>              <span class="d">52m</span>  <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">│</span>   <span class="d">bugfix  ui/token  rev 1</span>                                  <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">│</span> <span class="t"><span class="w">○</span> deleted </span>  <span class="d">Scratch: ANSI color table</span>                 <span class="d">55m</span>  <span class="d">│</span>
+                                    <span class="d">│</span> <span class="u">└</span> <span class="d">+2 more</span>                                               <span class="d">58m</span>  <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">└──────────────────────────────────────────────────────────────┘</span>
+ <span class="k"> <span class="w">↑</span><span class="w">↓</span> </span><span class="d"> move</span>  <span class="k"> enter </span><span class="d"> open</span>  <span class="k"> a </span><span class="d"> all projects</span>  <span class="k"> q </span><span class="d"> close</span>                                               </pre>
+</figure>
+<figure>
+  <figcaption><b>2 · Feed, all projects</b>After a. The feed switches to a one-line log, newest first, with a project column.</figcaption>
+  <pre> <span class="b">herdr</span>                              <span class="d">┌─ </span><span class="b">engram </span><span class="d">────────────────────────────────────── </span><span class="b">all projects</span><span class="d"> ─┐</span>
+                                    <span class="d">│</span> <span class="d">scope</span> <span class="b">all projects</span>  <span class="d">a for herdr-engram</span>               <span class="g">sync ok</span> <span class="d">│</span>
+ <span class="d">workspaces</span>                         <span class="d">│</span> <span class="d">newest first, one line each</span>        <span class="d">16 saved today  1 pending</span> <span class="d">│</span>
+<span class="c sel"><span class="w">▌</span></span><span class="b sel">herdr-engram</span><span class="sel">                       </span><span class="d">│</span>                                                              <span class="d">│</span>
+   <span class="d">claude-code</span>  <span class="g">working</span>             <span class="d">│</span> <span class="d">age </span><span class="d">  kind     project      title</span>                            <span class="d">│</span>
+   <span class="d">opencode</span>     <span class="d">idle</span>                <span class="d">│</span>                                                              <span class="d">│</span>
+  engram <span class="c"><span class="w">◆</span> 1 conflict</span>: <span class="w">“</span>Watch the W<span class="w">…</span><span class="d">│</span><span class="sel"> </span><span class="sel d">18s</span><span class="sel"> </span><span class="sel c"><span class="w">◆</span> conflict</span><span class="sel"> </span><span class="sel d">herdr-engram</span><span class="sel"> </span><span class="sel b">Watch the WAL file, don't poll</span><span class="sel">   </span><span class="d">│</span>
+                                    <span class="d">│</span> <span class="d">18s</span> <span class="t"><span class="w">●</span> saved   </span> <span class="d">herdr-engram</span> Watch the WAL file, don't poll   <span class="d">│</span>
+ api-gateway                        <span class="d">│</span> <span class="d"> 1m</span> <span class="t"><span class="w">●</span> saved   </span> <span class="d">api-gateway </span> Rate limits live in Redis        <span class="d">│</span>
+   <span class="d">codex</span>        <span class="g">working</span>             <span class="d">│</span> <span class="d"> 2m</span> <span class="m"><span class="w">›</span> prompt  </span> <span class="d">herdr-engram</span> "show conflicts first in the to<span class="w">…</span> <span class="d">│</span>
+  engram <span class="t"><span class="w">●</span> 3 saved/1h</span>  <span class="u"><span class="w">▸</span> 1 live</span>  sy<span class="w">…</span><span class="d">│</span> <span class="d"> 3m</span> <span class="m"><span class="w">›</span> prompt  </span> <span class="d">api-gateway </span> "why do 429s spike after deploy<span class="w">…</span> <span class="d">│</span>
+                                    <span class="d">│</span> <span class="d"> 4m</span> <span class="t"><span class="w">◐</span> updated </span> <span class="d">herdr-engram</span> sqlite3 -readonly hits SQLITE_B<span class="w">…</span> <span class="d">│</span>
+ dotfiles                           <span class="d">│</span> <span class="d"> 6m</span> <span class="u"><span class="w">▸</span> started </span> <span class="d">herdr-engram</span> claude-code started              <span class="d">│</span>
+   <span class="d">zsh</span>                              <span class="d">│</span> <span class="d"> 9m</span> <span class="u"><span class="w">▸</span> started </span> <span class="d">api-gateway </span> codex started                    <span class="d">│</span>
+  engram <span class="t"><span class="w">●</span> 1 saved/1h</span>  <span class="g">sync ok</span>      <span class="d">│</span> <span class="d">── 14:00 UTC ──────────────────────────────────────────────</span>  <span class="d">│</span>
+                                    <span class="d">│</span> <span class="d">33m</span> <span class="u"><span class="w">▪</span> ended   </span> <span class="d">dotfiles    </span> "Moved nvm to lazy load"         <span class="d">│</span>
+ scratch                            <span class="d">│</span> <span class="d">35m</span> <span class="t"><span class="w">●</span> saved   </span> <span class="d">dotfiles    </span> zsh: lazy-load nvm               <span class="d">│</span>
+   <span class="d">claude-code</span>  <span class="y">waiting</span>             <span class="d">│</span> <span class="d">41m</span> <span class="u"><span class="w">▪</span> ended   </span> <span class="d">herdr-engram</span> "Mapped engram schema, drafted <span class="w">…</span> <span class="d">│</span>
+                                    <span class="d">│</span> <span class="d">52m</span> <span class="t"><span class="w">●</span> saved   </span> <span class="d">herdr-engram</span> Token overflowed past 80 cols    <span class="d">│</span>
+                                    <span class="d">│</span> <span class="d">55m</span> <span class="t"><span class="w">○</span> deleted </span> <span class="d">herdr-engram</span> Scratch: ANSI color table        <span class="d">│</span>
+                                    <span class="d">│</span> <span class="d">58m</span> <span class="u"><span class="w">▪</span> ended   </span> <span class="d">api-gateway </span> "Rate limiter spike traced to d<span class="w">…</span> <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span> <span class="d">  <span class="w">…</span> 38 older events</span>                                          <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">└──────────────────────────────────────────────────────────────┘</span>
+ <span class="k"> <span class="w">↑</span><span class="w">↓</span> </span><span class="d"> move</span>  <span class="k"> enter </span><span class="d"> open</span>  <span class="k"> a </span><span class="d"> this project</span>  <span class="k"> q </span><span class="d"> close</span>                                               </pre>
+</figure>
+<figure>
+  <figcaption><b>3 · Event detail</b>enter on a card. The sync and conflict status stay pinned above the observation.</figcaption>
+  <pre> <span class="b">herdr</span>                              <span class="d">┌─ </span><span class="b">engram </span><span class="d">─────────────────────────────────────── </span><span class="d">observation</span><span class="d"> ─┐</span>
+                                    <span class="d">│</span> <span class="g">sync ok</span>  <span class="d">pushed 3s ago</span>          <span class="u"><span class="w">▸</span> 2 live</span>  <span class="d">claude-code, codex</span> <span class="d">│</span>
+ <span class="d">workspaces</span>                         <span class="d">│</span> <span class="c">┄ <span class="w">◆</span> 1 conflict waiting for judgment</span>                          <span class="d">│</span>
+<span class="c sel"><span class="w">▌</span></span><span class="b sel">herdr-engram</span><span class="sel">                       </span><span class="d">│</span> <span class="d">────────────────────────────────────────────────────────────</span> <span class="d">│</span>
+   <span class="d">claude-code</span>  <span class="g">working</span>             <span class="d">│</span> <span class="d"><span class="w">←</span> feed</span>                              <span class="d">observation #4127  rev 3</span> <span class="d">│</span>
+   <span class="d">opencode</span>     <span class="d">idle</span>                <span class="d">│</span>                                                              <span class="d">│</span>
+  engram <span class="c"><span class="w">◆</span> 1 conflict</span>: <span class="w">“</span>Watch the W<span class="w">…</span><span class="d">│</span> <span class="t"><span class="w">◐</span> updated</span>  <span class="b">sqlite3 -readonly hits SQLITE_BUSY in WAL</span>         <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+ api-gateway                        <span class="d">│</span>   <span class="d">type  </span> bugfix        <span class="d">topic  </span> bug/sqlite-busy               <span class="d">│</span>
+   <span class="d">codex</span>        <span class="g">working</span>             <span class="d">│</span>   <span class="d">scope </span> project       <span class="d">project</span> herdr-engram                  <span class="d">│</span>
+  engram <span class="t"><span class="w">●</span> 3 saved/1h</span>  <span class="u"><span class="w">▸</span> 1 live</span>  sy<span class="w">…</span><span class="d">│</span>   <span class="d">saved </span> 2026-12-04 14:28:07 UTC  <span class="d">4m ago, by claude-code</span>     <span class="d">│</span>
+                                    <span class="d">│</span>   <span class="d">first </span> 2026-12-02 09:41:55 UTC  <span class="d">revisions 1 <span class="w">→</span> 3</span>            <span class="d">│</span>
+ dotfiles                           <span class="d">│</span> <span class="d">────────────────────────────────────────────────────────────</span> <span class="d">│</span>
+   <span class="d">zsh</span>                              <span class="d">│</span>                                                              <span class="d">│</span>
+  engram <span class="t"><span class="w">●</span> 1 saved/1h</span>  <span class="g">sync ok</span>      <span class="d">│</span>   The pane polls engram.db with `sqlite3 -readonly` every    <span class="d">│</span>
+                                    <span class="d">│</span>   1500 ms. While an agent session is writing, WAL            <span class="d">│</span>
+ scratch                            <span class="d">│</span>   checkpoints make some reads fail with SQLITE_BUSY (exit    <span class="d">│</span>
+   <span class="d">claude-code</span>  <span class="y">waiting</span>             <span class="d">│</span>   5) and the feed shows an empty frame.                      <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>   Fix: pass `-cmd ".timeout 250"` so the reader waits on     <span class="d">│</span>
+                                    <span class="d">│</span>   the lock instead of failing, and keep the last good        <span class="d">│</span>
+                                    <span class="d">│</span>   snapshot on screen when a poll still errors. Never open    <span class="d">│</span>
+                                    <span class="d">│</span>   the db read-write to clear the lock.                       <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>   Verified with two parallel claude-code sessions saving     <span class="d">│</span>
+                                    <span class="d">│</span>   every few seconds: 0 empty frames over 20 minutes, p95     <span class="d">│</span>
+                                    <span class="d">│</span>   poll 18 ms.                                                <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>   <span class="d">rev 2 <span class="w">→</span> 3</span>  <span class="g">+ added 250 ms timeout and snapshot fallback</span>    <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">│</span>                                                              <span class="d">│</span>
+                                    <span class="d">└──────────────────────────────────────────────────────────────┘</span>
+ <span class="k"> esc </span><span class="d"> back</span>  <span class="k"> <span class="w">↑</span><span class="w">↓</span> </span><span class="d"> scroll</span>  <span class="k"> [ ] </span><span class="d"> prev/next</span>  <span class="k"> q </span><span class="d"> close</span>                                                </pre>
+</figure>
+<figure>
+  <figcaption><b>4 · Token states and key hints</b>What the sidebar shows in each state, and the pane footer for each view.</figcaption>
+  <pre> <span class="b">Sidebar token</span>  <span class="d">the only thing the sidebar shows. 80 characters at most, exact strings below.</span>       
+                                                                                                    
+ <span class="b">normal</span>  <span class="d">38/80 characters</span>                                                                           
+ <span class="d">┌────────────────────────────────────────────────────────────────────────────────┐</span>                 
+ <span class="d">│</span>engram <span class="t"><span class="w">●</span> 9 saved/1h</span>  <span class="u"><span class="w">▸</span> 2 live</span>  <span class="g">sync ok</span>                                          <span class="d">│</span>                 
+ <span class="d">└────────────────────────────────────────────────────────────────────────────────┘</span>                 
+ <span class="d">┌────────────────────────────────────┐</span>                                                             
+ <span class="d">│</span>  engram <span class="t"><span class="w">●</span> 9 saved/1h</span>  <span class="u"><span class="w">▸</span> 2 live</span>  sy<span class="w">…</span><span class="d">│</span>  <span class="d">as shown in the 36-column sidebar</span>                          
+ <span class="d">└────────────────────────────────────┘</span>                                                             
+                                                                                                    
+ <span class="b">pending conflict</span>  <span class="d">80/80 characters</span>                                                                 
+ <span class="d">┌────────────────────────────────────────────────────────────────────────────────┐</span>                 
+ <span class="d">│</span>engram <span class="c"><span class="w">◆</span> 1 conflict</span>: <span class="w">“</span>Watch the WAL file, don't poll<span class="w">”</span> vs <span class="w">“</span>Poll engram.db every<span class="w">…</span><span class="w">”</span><span class="d">│</span>                 
+ <span class="d">└────────────────────────────────────────────────────────────────────────────────┘</span>                 
+ <span class="d">┌────────────────────────────────────┐</span>                                                             
+ <span class="d">│</span>  engram <span class="c"><span class="w">◆</span> 1 conflict</span>: <span class="w">“</span>Watch the W<span class="w">…</span><span class="d">│</span>  <span class="d">as shown in the 36-column sidebar</span>                          
+ <span class="d">└────────────────────────────────────┘</span>                                                             
+                                                                                                    
+ <span class="b">sync degraded</span>  <span class="d">55/80 characters</span>                                                                    
+ <span class="d">┌────────────────────────────────────────────────────────────────────────────────┐</span>                 
+ <span class="d">│</span>engram <span class="y">sync degraded</span>: 14 behind  <span class="t"><span class="w">●</span> 9 saved/1h</span>  <span class="u"><span class="w">▸</span> 2 live</span>                         <span class="d">│</span>                 
+ <span class="d">└────────────────────────────────────────────────────────────────────────────────┘</span>                 
+ <span class="d">┌────────────────────────────────────┐</span>                                                             
+ <span class="d">│</span>  engram <span class="y">sync degraded</span>: 14 behind  <span class="w">…</span><span class="d">│</span>  <span class="d">as shown in the 36-column sidebar</span>                          
+ <span class="d">└────────────────────────────────────┘</span>                                                             
+                                                                                                    
+ <span class="b">Also</span>  <span class="d">sync failing, same slot as degraded</span>                                                          
+ <span class="d">┌────────────────────────────────────────────────────────────────────────────────┐</span>                 
+ <span class="d">│</span>engram <span class="r">sync failing</span>: 12 waiting  <span class="t"><span class="w">●</span> 9 saved/1h</span>  <span class="u"><span class="w">▸</span> 2 live</span>                         <span class="d">│</span>                 
+ <span class="d">└────────────────────────────────────────────────────────────────────────────────┘</span>                 
+                                                                                                    
+ <span class="b">Rules</span>                                                                                              
+ <span class="d">An attention state replaces the calm summary and leads, so it survives sidebar truncation.</span>         
+ <span class="t"><span class="w">●</span> N saved/1h</span><span class="d"> observations saved in the last hour    </span><span class="u"><span class="w">▸</span> N live</span><span class="d"> sessions, hidden at 0</span>                 
+ <span class="c"><span class="w">◆</span> N conflict:</span><span class="d"> only while a conflict is pending, with both titles</span>                                   
+ <span class="g">sync ok</span><span class="d">, </span><span class="y">sync degraded: N behind</span><span class="d">, </span><span class="r">sync failing: N waiting</span>                                          
+ <span class="d">Sync is words and color only, so no sync state borrows an event glyph.</span>                             
+                                                                                                    
+ <span class="b">Key hints</span>  <span class="d">the engram pane footer; only keys that do something in the view</span>                         
+ <span class="d">feed, current project   </span><span class="k"> <span class="w">↑</span><span class="w">↓</span> </span><span class="d"> move</span>  <span class="k"> enter </span><span class="d"> open</span>  <span class="k"> a </span><span class="d"> all projects</span>  <span class="k"> q </span><span class="d"> close</span>                       
+ <span class="d">feed, all projects      </span><span class="k"> <span class="w">↑</span><span class="w">↓</span> </span><span class="d"> move</span>  <span class="k"> enter </span><span class="d"> open</span>  <span class="k"> a </span><span class="d"> this project</span>  <span class="k"> q </span><span class="d"> close</span>                       
+ <span class="d">event detail            </span><span class="k"> esc </span><span class="d"> back</span>  <span class="k"> <span class="w">↑</span><span class="w">↓</span> </span><span class="d"> scroll</span>  <span class="k"> [ ] </span><span class="d"> prev/next</span>  <span class="k"> q </span><span class="d"> close</span>                        
+                                                                                                    
+ <span class="b">Glyphs</span>  <span class="d">shared with herdr-app</span>                                                                      
+ <span class="t"><span class="w">●</span> saved</span>  <span class="t"><span class="w">◐</span> updated</span>  <span class="t"><span class="w">○</span> deleted</span>  <span class="m"><span class="w">›</span> prompt</span>  <span class="u"><span class="w">▸</span> started</span>  <span class="u"><span class="w">▪</span> ended</span>  <span class="c"><span class="w">◆</span> conflict</span>                            </pre>
+</figure>
+</main>
+</body>
+</html>
