@@ -1,0 +1,119 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fixture, NOW, HOME } from "../fixtures/app-engram.js";
+import { loadFeed, resolveProject, sqliteArgs, feedSql, explain, parseTime, age } from "../app/feed.js";
+
+const dir = mkdtempSync(join(tmpdir(), "engram-app-"));
+const db = fixture(dir);
+process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
+
+const query = async (sql) => execFileSync("sqlite3", sqliteArgs(db, sql), { encoding: "utf8" });
+const load = (options) => loadFeed(query, { all: false, folder: `${HOME}/dev/alpha/src`, home: HOME, now: NOW, ...options });
+const events = (model) => model.groups.flatMap((g) => g.sessions.flatMap((s) => s.events));
+
+test("defaults to the project of the active space's folder", async () => {
+  const { project, model } = await load();
+  assert.equal(project, "alpha");
+  assert.deepEqual(new Set(model.groups.flatMap((g) => g.sessions.map((s) => s.project))), new Set(["alpha"]));
+});
+
+test("feed holds every event type of the last 24h, grouped by session and recency", async () => {
+  const { model } = await load();
+  assert.deepEqual(model.groups.map((g) => [g.label, g.sessions.map((s) => s.name)]), [["Now", ["session live"]], ["Last hour", ["session done"]]]);
+  const [live] = model.groups[0].sessions, [done] = model.groups[1].sessions;
+  assert.equal(live.live, true);
+  assert.equal(live.meta, "started 6m ago");
+  assert.deepEqual(live.events.map((e) => [e.label, e.when]), [["Saved", "18s"], ["Prompt", "2m"], ["Updated", "4m"]]);
+  assert.equal(live.more, 3); // the update's own Saved, a Deleted and the Started
+  assert.equal(done.live, false);
+  assert.equal(done.meta, "ended 41m ago");
+  assert.deepEqual(done.events.map((e) => [e.label, e.title]), [["Ended", "Mapped schema"], ["Saved", "Token overflow"], ["Started", "in alpha"]]);
+  assert.deepEqual(live.events[0].meta, ["decision", "arch/feed", "rev 1"]);
+  assert.equal(live.events[0].snippet, "What: watch the WAL");
+  assert.equal(live.events[1].title, '"show conflicts first"');
+});
+
+test("counts, pinned pending conflicts, sync word and footer note", async () => {
+  const { model } = await load();
+  assert.deepEqual(model.counts, { Saved: 3, Updated: 1, Prompts: 1, Sessions: 2, Conflicts: 1 });
+  assert.deepEqual(model.attention.map((c) => [c.title, c.old, c.relation, c.confidence]), [["Watch the WAL", "Token overflow", null, 0.82]]);
+  assert.equal(events(model).some((e) => e.kind === "conflict"), false);
+  assert.equal(model.sync, "degraded");
+  assert.equal(model.note, "last change 18s ago");
+});
+
+test("all projects: every project, conflicts as cards in their session", async () => {
+  const { project, model } = await load({ all: true });
+  assert.equal(project, null);
+  assert.deepEqual(model.counts, { Saved: 4, Updated: 1, Prompts: 1, Sessions: 3, Conflicts: 1 });
+  assert.deepEqual(model.attention, []);
+  assert.ok(events(model).some((e) => e.kind === "conflict"));
+  assert.ok(model.groups.flatMap((g) => g.sessions).some((s) => s.project === "beta"));
+  assert.equal(model.note, "2 projects active today");
+});
+
+test("all projects: a pending conflict is never cut by the card or session caps", async () => {
+  const crowded = mkdtempSync(join(dir, "crowded-"));
+  const path = fixture(crowded);
+  // Make the conflict older than everything in its session, then bury that session under 30 newer ones.
+  execFileSync("sqlite3", [path, `
+    update memory_relations set created_at = '2026-12-04 11:00:00' where sync_id = 'r1';
+    with recursive n(i) as (select 1 union all select i + 1 from n where i < 30)
+    insert into user_prompts select 'busy' || i, 'busy-' || i, 'hi', 'beta', '2026-12-04 11:59:59' from n;
+  `]);
+  const read = async (sql) => execFileSync("sqlite3", sqliteArgs(path, sql), { encoding: "utf8" });
+  const { model } = await loadFeed(read, { all: true, home: HOME, now: NOW });
+  const sessions = model.groups.flatMap((g) => g.sessions);
+  const live = sessions.find((s) => s.name === "session live");
+  assert.deepEqual(live.events.map((e) => e.label), ["Saved", "Prompt", "Conflict"]);
+  assert.equal(live.more, 4);
+  assert.equal(sessions.length, 30);
+  assert.equal(model.hidden, 3);
+});
+
+test("folder to project: deepest directory wins, home never swallows, unknown is null", async () => {
+  const rows = [
+    { project: "everything", directory: HOME, last: "2" },
+    { project: "alpha", directory: `${HOME}/dev/alpha`, last: "1" },
+    { project: "nested", directory: `${HOME}/dev/alpha/nested/`, last: "1" },
+  ];
+  assert.equal(resolveProject(`${HOME}/dev/alpha/nested/x`, HOME, rows), "nested");
+  assert.equal(resolveProject(`${HOME}/dev/alphabet`, HOME, rows), null);
+  assert.equal(resolveProject(`${HOME}/wt/alpha`, HOME, rows), "alpha");
+  assert.equal(resolveProject(HOME, HOME, rows), "everything");
+  assert.equal(resolveProject(null, HOME, rows), null);
+  assert.deepEqual(await load({ folder: "/nowhere" }), { project: null, model: null });
+});
+
+test("a hostile project name is only a string", async () => {
+  const out = JSON.parse(await query(feedSql("x' or '1'='1", NOW)));
+  assert.deepEqual([out.events, out.conflicts], [[], []]);
+});
+
+test("reading is read-only: the database is untouched and writes are refused", async () => {
+  const before = readFileSync(db);
+  await load();
+  await load({ all: true });
+  assert.throws(() => execFileSync("sqlite3", sqliteArgs(db, "delete from observations"), { stdio: "pipe" }), /readonly/);
+  assert.deepEqual(readFileSync(db), before);
+});
+
+test("schema changes and a missing database get a clear message", async () => {
+  const other = join(dir, "other.db");
+  execFileSync("sqlite3", [other, "create table sessions(id)"]);
+  const fail = async (path) => {
+    try { execFileSync("sqlite3", sqliteArgs(path, feedSql(null, NOW)), { stdio: "pipe" }); } catch (e) { return explain(String(e.stderr), path); }
+  };
+  assert.match(await fail(other), /layout changed/);
+  assert.match(await fail(join(dir, "missing.db")), /Can't open/);
+});
+
+test("engram timestamps are UTC, with or without fractions", () => {
+  assert.equal(parseTime("2026-12-04 12:00:00"), NOW);
+  assert.equal(parseTime("2026-12-04 12:00:00.000000123"), NOW);
+  assert.deepEqual([5_000, 120_000, 7_200_000, 172_800_000].map(age), ["5s", "2m", "2h", "2d"]);
+});

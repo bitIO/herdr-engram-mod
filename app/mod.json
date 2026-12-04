@@ -1,0 +1,8 @@
+{
+  "place": "right",
+  "size": 380,
+  "palette": [
+    { "title": "engram: toggle project / all projects", "command": "engram.toggle", "group": "engram" },
+    { "title": "engram: open the feed in a dialog", "command": "mod.open", "args": { "name": "engram" }, "group": "engram" }
+  ]
+}

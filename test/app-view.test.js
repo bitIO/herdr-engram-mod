@@ -1,0 +1,106 @@
+// Renders main.js with stand-ins for the app's modules: `herdr-app check` only sees the first, empty frame.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fixture, HOME } from "../fixtures/app-engram.js";
+
+const element = () => {
+  const node = { kids: [], handlers: {} };
+  const proxy = new Proxy(node, {
+    get(_, name) {
+      if (name in node) return node[name];
+      if (name === "then") return undefined;
+      return (...args) => {
+        if (name === "child") node.kids.push(args[0]);
+        else if (name === "children") node.kids.push(...args[0]);
+        else if (name === "id") node.key = args[0];
+        else if (name === "on_click") node.handlers.click = args[0];
+        else if (name === "when" && args[0]) args[1](proxy);
+        return proxy;
+      };
+    },
+  });
+  return proxy;
+};
+const text = (n) => (typeof n === "string" ? n : n.kids.map(text).join("|"));
+const find = (n, key) => (typeof n === "string" ? null : n.key === key ? n : n.kids.map((k) => find(k, key)).find(Boolean));
+
+const dir = mkdtempSync(join(tmpdir(), "engram-view-"));
+process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
+const db = fixture(dir);
+const calls = [], timers = [], commands = [];
+let visible = true;
+globalThis.fake = {
+  element,
+  herdr: {
+    spaces: () => [{ active: true, folder: `${HOME}/dev/alpha` }],
+    // Same arguments the mod builds, pointed at the fixture instead of ~/.engram.
+    exec: async (cmd, args) => {
+      calls.push({ cmd, args });
+      return { code: 0, stdout: execFileSync(cmd, args.map((a) => (a.endsWith("/.engram/engram.db") ? db : a)), { encoding: "utf8" }), stderr: "" };
+    },
+    home: () => HOME,
+    theme: () => ({}),
+    run: (name, args) => calls.push({ run: name, args }),
+    window: () => ({ visible }),
+    layout: () => ({ type: "row", children: [{ id: "b7", content: { mod: "engram" } }] }),
+    props: () => null,
+    closeOverlay: () => {},
+    nextCommand: () => new Promise((resolve) => commands.push(resolve)),
+    checking: () => false,
+  },
+};
+const stub = (source) => ({ shortCircuit: true, format: "module", source });
+const herdr = Object.keys(globalThis.fake.herdr).map((k) => `export const ${k} = globalThis.fake.herdr.${k};`).join("");
+registerHooks({
+  resolve: (specifier, context, next) => (["gpui-kit", "gpui-base", "herdr"].includes(specifier) ? { shortCircuit: true, url: `fake:${specifier}` } : next(specifier, context)),
+  load: (url, context, next) => {
+    if (url === "fake:herdr") return stub(herdr);
+    if (url === "fake:gpui-kit") return stub("export class View {} export const div = () => globalThis.fake.element(); export const svg = div;");
+    if (url === "fake:gpui-base") return stub("export const h_flex = () => globalThis.fake.element(); export const v_flex = h_flex;");
+    return next(url, context);
+  },
+});
+// The fixture is dated: pin the clock to it.
+const { NOW } = await import("../fixtures/app-engram.js");
+Date.now = () => NOW;
+const { default: Engram } = await import("../app/main.js");
+
+const jobs = [];
+const cx = { notify() {}, spawn: (f) => jobs.push(f(cx)), timer: { every: (ms, f) => timers.push({ ms, f }) } };
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+test("the block shows the feed, toggles scope, polls gently and closes", async () => {
+  const view = new Engram();
+  view.init(null, cx);
+  await settle();
+  let screen = view.render(cx);
+  for (const part of ["engram", "alpha", "Feed", "Project", "All", "1 conflict waiting for judgment", "Conflicts", "NOW", "LAST HOUR", "session live", "live", "3 more in this session", "Sync degraded", "last change 18s ago"]) {
+    assert.ok(text(screen).includes(part), part);
+  }
+  assert.ok(!text(screen).includes("beta"));
+
+  find(screen, "scope-all").handlers.click({}, cx);
+  await settle();
+  screen = view.render(cx);
+  for (const part of ["all projects", "beta", "2 projects active today", "Conflict"]) assert.ok(text(screen).includes(part), part);
+
+  commands.shift()("toggle"); // the palette / key command
+  await settle();
+  assert.ok(!text(view.render(cx)).includes("beta"));
+
+  assert.equal(timers[0].ms, 3000);
+  const before = calls.length;
+  visible = false;
+  timers[0].f(cx);
+  await settle();
+  assert.equal(calls.length, before);
+
+  assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
+  find(view.render(cx), "close").handlers.click({}, cx);
+  assert.deepEqual(calls.at(-1), { run: "layout.hide", args: { id: "b7" } });
+});
