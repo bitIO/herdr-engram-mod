@@ -22,7 +22,7 @@ test("pane process shows a change saved while it runs, and q closes it", { timeo
     t.after(() => clearInterval(timer));
   });
   await until("No observation changes yet");
-  f.mutation({ project: "app", key: "o", payload: { session_id: "aaaa", title: "Saved live", revision_count: 1 } });
+  f.observation({ project: "app", session: "aaaa", title: "Saved live" });
   await until("Saved live");
   child.stdin.write("q");
   assert.equal(await new Promise((resolve) => child.on("exit", resolve)), 0);

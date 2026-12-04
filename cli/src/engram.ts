@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 
 export type FeedEvent = {
-  seq: number;
+  id: number; // observations.id
   kind: "saved" | "updated" | "deleted";
   at: number; // epoch ms
   title: string;
@@ -68,54 +68,45 @@ export async function resolveProject(db: string, cwd: string, home = homedir()):
 }
 
 type Row = {
-  seq: number; op: string; occurred_at: string; title: string | null; type: string | null;
-  topic: string | null; revision: number | null; snippet: string | null; session_id: string | null;
-  started_at: string | null; ended_at: string | null;
+  id: number; kind: FeedEvent["kind"]; at: string; title: string; type: string; topic: string | null;
+  revision: number; snippet: string; session_id: string; started_at: string | null; ended_at: string | null;
 };
 
+// Reads the base tables: engram doesn't write sync_mutations for every change. One entry per
+// observation, showing its latest change; updated_at also moves without a revision, so that isn't an update.
 export async function readFeed(db: string, cwd: string, limit = 100): Promise<Snapshot> {
   const project = await resolveProject(db, cwd);
   if (project === null) return { project: null, cwd };
   const rows = await query<Row>(
     db,
-    // Delete payloads carry empty title/type: take them from the soft-deleted row.
-    `with m as (
-       select seq, op, occurred_at, entity_key, payload from sync_mutations
-       where project = ${quote(project)} and entity = 'observation' order by seq desc limit ${Math.trunc(limit)}
-     )
-     select m.seq, m.op, m.occurred_at,
-       coalesce(nullif(json_extract(m.payload,'$.title'),''), o.title) as title,
-       coalesce(nullif(json_extract(m.payload,'$.type'),''), o.type) as type,
-       json_extract(m.payload,'$.topic_key') as topic,
-       json_extract(m.payload,'$.revision_count') as revision,
-       substr(json_extract(m.payload,'$.content'),1,300) as snippet,
-       json_extract(m.payload,'$.session_id') as session_id,
-       s.started_at, s.ended_at
-     from m
-     left join observations o on o.sync_id = m.entity_key
-     left join sessions s on s.id = json_extract(m.payload,'$.session_id')
-     order by m.seq desc`,
+    `select o.id,
+       case when o.deleted_at is not null then 'deleted' when o.revision_count > 1 then 'updated' else 'saved' end as kind,
+       coalesce(o.deleted_at, case when o.revision_count > 1 then o.updated_at else o.created_at end) as at,
+       o.title, o.type, o.topic_key as topic, o.revision_count as revision,
+       substr(o.content,1,300) as snippet, o.session_id, s.started_at, s.ended_at
+     from observations o left join sessions s on s.id = o.session_id
+     where o.project = ${quote(project)}
+     order by at desc, o.id desc limit ${Math.trunc(limit)}`,
   );
   const [today] = await query<{ n: number }>(
     db,
-    `select count(distinct entity_key) as n from sync_mutations
-     where project = ${quote(project)} and entity = 'observation' and op = 'upsert'
-       and occurred_at >= datetime('now','localtime','start of day','utc')
-       and coalesce(json_extract(payload,'$.revision_count'),1) <= 1`,
+    `select count(*) as n from observations
+     where project = ${quote(project)} and deleted_at is null
+       and created_at >= datetime('now','localtime','start of day','utc')`,
   );
   return {
     project,
     savedToday: today.n,
     events: rows.map((r) => ({
-      seq: r.seq,
-      kind: r.op === "delete" ? "deleted" : (r.revision ?? 1) > 1 ? "updated" : "saved",
-      at: parseUtc(r.occurred_at) ?? 0,
-      title: r.title || "(title unavailable)",
-      type: r.type ?? "",
+      id: r.id,
+      kind: r.kind,
+      at: parseUtc(r.at) ?? 0,
+      title: r.title || "(untitled)",
+      type: r.type,
       topic: r.topic ?? "",
-      revision: r.revision ?? 0,
-      snippet: r.snippet ?? "",
-      sessionId: r.session_id ?? "",
+      revision: r.revision,
+      snippet: r.snippet,
+      sessionId: r.session_id,
       sessionStarted: parseUtc(r.started_at),
       sessionEnded: parseUtc(r.ended_at),
     })),

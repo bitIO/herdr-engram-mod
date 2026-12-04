@@ -13,19 +13,22 @@ export function fixture() {
   const sql = (s: string) => execFileSync("sqlite3", [db, s], { encoding: "utf8" });
   sql(`pragma journal_mode=wal;
     create table sessions (id text primary key, project text, directory text, started_at text, ended_at text);
-    create table observations (id integer primary key, sync_id text, title text, type text);
-    create table sync_mutations (seq integer primary key autoincrement, entity text, entity_key text, op text,
-      payload text, project text, occurred_at text);`);
+    create table observations (id integer primary key autoincrement, session_id text, type text, title text, content text,
+      project text, topic_key text, revision_count integer, created_at text, updated_at text, deleted_at text);`);
   return {
     dir, db, sql,
     session(id: string, project: string, directory: string, startedAgo = 0, endedAgo: number | null = null) {
       sql(`insert into sessions values (${q(id)}, ${q(project)}, ${q(directory)}, ${q(stamp(startedAgo))},
         ${q(endedAgo === null ? null : stamp(endedAgo))})`);
     },
-    mutation(m: { project: string; key: string; entity?: string; op?: string; ago?: number; payload?: object }) {
-      sql(`insert into sync_mutations (entity, entity_key, op, payload, project, occurred_at) values (
-        ${q(m.entity ?? "observation")}, ${q(m.key)}, ${q(m.op ?? "upsert")},
-        ${q(JSON.stringify(m.payload ?? {}))}, ${q(m.project)}, ${q(stamp(m.ago ?? 0))})`);
+    observation(o: { project: string; title: string; session?: string; type?: string; content?: string; topic?: string;
+      revision?: number; createdAgo?: number; updatedAgo?: number; deletedAgo?: number }) {
+      const created = stamp(o.createdAgo ?? 0);
+      sql(`insert into observations (session_id, type, title, content, project, topic_key, revision_count, created_at,
+        updated_at, deleted_at) values (${q(o.session ?? "")}, ${q(o.type ?? "decision")}, ${q(o.title)}, ${q(o.content ?? "")},
+        ${q(o.project)}, ${q(o.topic ?? null)}, ${o.revision ?? 1}, ${q(created)},
+        ${q(o.updatedAgo === undefined ? created : stamp(o.updatedAgo))},
+        ${q(o.deletedAgo === undefined ? null : stamp(o.deletedAgo))})`);
     },
   };
 }

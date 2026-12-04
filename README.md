@@ -31,7 +31,7 @@ Or run it once with `herdr plugin action invoke herdr-engram.toggle`. Remove wit
 - `↑` `↓` (or `k` `j`) move through events; moving back to the top follows new ones again.
 - `q` closes the pane.
 
-The feed polls every 2 s and shows the latest 100 changes. The database is `~/.engram/engram.db` (or `$ENGRAM_DATA_DIR/engram.db`), always opened with `sqlite3 -readonly`.
+The feed polls every 2 s and shows the 100 most recently changed observations, one entry each (read from engram's `observations` table; hard-deleted memories simply disappear). The database is `~/.engram/engram.db` (or `$ENGRAM_DATA_DIR/engram.db`), always opened with `sqlite3 -readonly`.
 
 The project is the one engram recorded sessions for in the workspace directory (or its closest parent, else a subdirectory). A directory with no engram session yet shows a notice until the first one is recorded.
 

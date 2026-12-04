@@ -5,8 +5,8 @@ import type { FeedEvent } from "../src/engram.ts";
 import { displayOrder, render, textWidth, type View } from "../src/render.ts";
 
 const now = Date.UTC(2026, 11, 4, 15);
-const event = (seq: number, over: Partial<FeedEvent> = {}): FeedEvent => ({
-  seq, kind: "saved", at: now - 18_000, title: `Title ${seq}`, type: "decision", topic: "arch/live-feed",
+const event = (id: number, over: Partial<FeedEvent> = {}): FeedEvent => ({
+  id, kind: "saved", at: now - 18_000, title: `Title ${id}`, type: "decision", topic: "arch/live-feed",
   revision: 1, snippet: "snippet text", sessionId: "4f2a9999", sessionStarted: now - 360_000, sessionEnded: null, ...over,
 });
 const events = [

@@ -4,14 +4,14 @@ import type { FeedEvent, Snapshot } from "./engram.ts";
 export type View = {
   snapshot: Snapshot | null;
   error: string | null;
-  selected: number | null; // seq; null follows the newest event
+  selected: number | null; // event id; null follows the newest event
   width: number;
   height: number;
   now: number;
 };
 
 type Span = [text: string, style?: string];
-type Line = { spans: Span[]; right?: Span[]; seq?: number };
+type Line = { spans: Span[]; right?: Span[]; id?: number };
 
 const BOLD = "1;38;5;255", DIM = "38;5;243", TEAL = "38;5;73", BLUE = "38;5;68", CORAL = "38;5;209";
 const GLYPH = { saved: "●", updated: "◐", deleted: "○" };
@@ -74,14 +74,14 @@ function card(events: FeedEvent[], now: number, newest: number): Line[] {
   for (const e of events) {
     const deleted = e.kind === "deleted";
     lines.push({
-      seq: e.seq,
+      id: e.id,
       spans: [rail, [`${GLYPH[e.kind]} ${e.kind.padEnd(9)}`, TEAL], [clean(e.title), deleted ? DIM : BOLD]],
       right: [[age(now - e.at), DIM]],
     });
     if (!deleted) {
       const meta = [e.type, e.topic, e.revision ? `rev ${e.revision}` : ""].map(clean).filter(Boolean).join("  ");
-      lines.push({ seq: e.seq, spans: [rail, [`  ${meta}`, DIM]] });
-      if (e.seq === newest && e.snippet) lines.push({ seq: e.seq, spans: [rail, [`  "${fit(clean(e.snippet), 200)}"`, DIM]] });
+      lines.push({ id: e.id, spans: [rail, [`  ${meta}`, DIM]] });
+      if (e.id === newest && e.snippet) lines.push({ id: e.id, spans: [rail, [`  "${fit(clean(e.snippet), 200)}"`, DIM]] });
     }
     lines.push({ spans: [rail] });
   }
@@ -97,14 +97,14 @@ function body(events: FeedEvent[], now: number): Line[] {
     const old = now - group[0].at;
     const label = old < 10 * MINUTE ? "Now" : old < HOUR ? "Last hour" : "Earlier";
     if (label !== section) lines.push({ spans: [[` ${(section = label)}`, BOLD]] });
-    lines.push(...card(group, now, events[0].seq));
+    lines.push(...card(group, now, events[0].id));
   }
   return lines;
 }
 
 // Events in on-screen order, for ↑↓.
 export const displayOrder = (events: FeedEvent[]) =>
-  [...Map.groupBy(events, (e) => e.sessionId).values()].flat().map((e) => e.seq);
+  [...Map.groupBy(events, (e) => e.sessionId).values()].flat().map((e) => e.id);
 
 export function render(view: View): string[] {
   const { snapshot, error, width, height, now } = view;
@@ -125,11 +125,11 @@ export function render(view: View): string[] {
   header.push({ spans: [] });
 
   const room = Math.max(0, height - header.length - 1);
-  const selected = view.selected ?? (snapshot?.project ? snapshot.events[0]?.seq : undefined);
+  const selected = view.selected ?? (snapshot?.project ? snapshot.events[0]?.id : undefined);
   let top = 0;
   if (view.selected !== null) {
-    const first = content.findIndex((l) => l.seq === selected);
-    const last = content.findLastIndex((l) => l.seq === selected);
+    const first = content.findIndex((l) => l.id === selected);
+    const last = content.findLastIndex((l) => l.id === selected);
     top = Math.max(0, Math.min(first, last + 2 - room));
   }
   const visible = content.slice(top, top + room);
@@ -137,7 +137,7 @@ export function render(view: View): string[] {
   const footer: Line = { spans: [[" ↑↓", BOLD], ["  move   ", DIM], ["q", BOLD], ["  close", DIM]] };
   return [...header, ...visible, footer]
     .slice(0, height)
-    .map((l) => paint(l, width, l.seq !== undefined && l.seq === selected));
+    .map((l) => paint(l, width, l.id !== undefined && l.id === selected));
 }
 
 function wrap(text: string, width: number): string[] {

@@ -42,7 +42,7 @@ async function poll() {
 function move(step: number) {
   if (!snapshot?.project) return;
   const order = displayOrder(snapshot.events);
-  const index = Math.max(0, order.indexOf(selected ?? snapshot.events[0]?.seq));
+  const index = Math.max(0, order.indexOf(selected ?? snapshot.events[0]?.id));
   const next = Math.min(order.length - 1, Math.max(0, index + step));
   selected = next <= 0 ? null : order[next];
   draw();
