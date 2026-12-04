@@ -176,3 +176,12 @@ test("announces a new conflict and sync changes once, even while hidden, and bad
   writable.close();
   assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
 });
+
+test("a fresh run never closes an overlay id persisted by an earlier one", async () => {
+  store.set("engram.watch", { conflicts: [], sync: { state: "failing", since: 0, waiting: 1, toast: "o3" } });
+  posted.length = closed.length = 0;
+  new Engram().init(null, cx); // the fixture is healthy by now: this run sees the recovery
+  await settle();
+  assert.deepEqual(posted.map((n) => n.title), ["Sync caught up"]);
+  assert.deepEqual(closed, []);
+});

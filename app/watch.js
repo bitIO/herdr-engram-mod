@@ -45,7 +45,7 @@ function syncToast(state, sync, was, now) {
 }
 
 /** prev is what was already announced (null the first time: a silent baseline).
- *  Returns the next state to keep, the toasts to post, whether to retract the failing toast, and the badge text. */
+ *  Returns the next state to keep, the toasts to post and the badge text. */
 export function watch(prev, raw, now) {
   const conflicts = [...raw.conflicts].sort((a, b) => parseTime(b.at) - parseTime(a.at));
   const seen = new Set(prev?.conflicts);
@@ -57,16 +57,12 @@ export function watch(prev, raw, now) {
   let state = syncState(raw.sync);
   // A push in progress isn't a recovery: wait until engram settles.
   if (state === "ok" && was && was.state !== "ok" && ["pending", "running"].includes(raw.sync.lifecycle)) state = was.state;
-  let sync = was, retract = false;
+  let sync = was;
   if (state) {
     const behind = state !== "ok";
-    sync = { state, since: behind ? (was && was.state !== "ok" ? was.since : now) : null, waiting: behind ? raw.sync.waiting : 0, toast: was?.toast ?? null };
-    if (was && was.state !== state) {
-      retract = was.state === "failing";
-      if (retract) sync.toast = null;
-      toasts.push(syncToast(state, raw.sync, was, now));
-    }
+    sync = { state, since: behind ? (was && was.state !== "ok" ? was.since : now) : null, waiting: behind ? raw.sync.waiting : 0 };
+    if (was && was.state !== state) toasts.push(syncToast(state, raw.sync, was, now));
   }
   const pending = conflicts.length + (sync?.state === "failing" ? 1 : 0);
-  return { next: { conflicts: conflicts.map((c) => c.key), sync }, toasts, retract: retract ? was.toast : null, badge: pending ? String(pending) : null };
+  return { next: { conflicts: conflicts.map((c) => c.key), sync }, toasts, badge: pending ? String(pending) : null };
 }

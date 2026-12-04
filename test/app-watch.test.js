@@ -50,11 +50,9 @@ test("sync toasts only on a change of health; failing is sticky until it leaves"
   assert.equal(failed.toasts[0].body, "12 mutations waiting. 401 Unauthorized Run engram cloud login to reconnect.");
   assert.equal(failed.toasts[0].sticky, true);
 
-  const kept = { ...failed.next, sync: { ...failed.next.sync, toast: "t1" } };
-  const busy = watch(kept, raw("running", { waiting: 12 }), NOW + 300_000);
-  assert.deepEqual([busy.toasts, busy.retract], [[], null]); // mid-push is not a recovery
+  const busy = watch(failed.next, raw("running", { waiting: 12 }), NOW + 300_000);
+  assert.deepEqual([busy.toasts, busy.next.sync.state], [[], "failing"]); // mid-push is not a recovery
   const ok = watch(busy.next, raw("healthy"), NOW + 360_000);
-  assert.equal(ok.retract, "t1");
   assert.deepEqual(ok.toasts.map((t) => [t.title, t.body]), [["Sync caught up", "Was 12 mutations behind for 4m. All changes are synced."]]);
 });
 

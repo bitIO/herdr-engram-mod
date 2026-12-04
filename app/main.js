@@ -48,6 +48,7 @@ export default class Engram extends View {
     this.recordError = null;
     this.watching = false;
     this.badge = undefined; // unset: the app forgets the badge when it quits
+    this.sticky = null; // the failing toast this copy posted; never persisted, overlay ids don't outlive the app
     if (checking()) return;
     // Toasts and the Dock badge matter most while the window is hidden, so this one never pauses.
     cx.timer.every(10000, (cx) => this.announce(cx));
@@ -70,13 +71,17 @@ export default class Engram extends View {
       try {
         const raw = JSON.parse(await query(WATCH_SQL));
         // No await from here on: copies share what was announced, so only one of them posts it.
-        const { next, toasts, retract, badge } = watch(shared("engram.watch") ?? null, raw, Date.now());
-        if (retract) try { closeOverlay(retract); } catch {} // already dismissed
+        const { next, toasts, badge } = watch(shared("engram.watch") ?? null, raw, Date.now());
+        // Whoever noticed the change, the copy that posted the failing toast retracts it.
+        if (this.sticky && next.sync?.state !== "failing") {
+          try { closeOverlay(this.sticky); } catch {} // already dismissed
+          this.sticky = null;
+        }
         const id = blockId(layout()?.root ?? layout());
         const action = id ? { name: "layout.show", args: { id } } : { name: "mod.open", args: { name: "engram" } };
         for (const { sticky, ...toast } of toasts) {
           const posted = notify({ ...toast, action });
-          if (sticky) next.sync.toast = posted;
+          if (sticky) this.sticky = posted;
         }
         // Writing redraws every mod: only on change.
         if (JSON.stringify(next) !== JSON.stringify(shared("engram.watch"))) setShared("engram.watch", next);
