@@ -21,9 +21,11 @@ test("pane process shows a change saved while it runs, and q closes it", { timeo
     const timer = setInterval(() => strip(out).includes(needle) && (clearInterval(timer), resolve()), 50);
     t.after(() => clearInterval(timer));
   });
-  await until("No observation changes yet");
+  await until("▸ started");
   f.observation({ project: "app", session: "aaaa", title: "Saved live" });
   await until("Saved live");
+  f.prompt("app", "aaaa", "typed live");
+  await until('"typed live"');
   child.stdin.write("q");
   assert.equal(await new Promise((resolve) => child.on("exit", resolve)), 0);
 });

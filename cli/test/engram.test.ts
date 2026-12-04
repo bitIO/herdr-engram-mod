@@ -24,9 +24,9 @@ test("feed holds one entry per observation of the workspace project, latest chan
   assert.ok(feed.project);
   assert.equal(feed.project, "app");
   assert.deepEqual(feed.events.map((e) => [e.kind, e.title]), [
-    ["deleted", "Gone"], ["updated", "Revised"], ["saved", "First"], ["saved", "Touched"],
+    ["deleted", "Gone"], ["updated", "Revised"], ["saved", "First"], ["saved", "Touched"], ["started", "/w/app"],
   ]);
-  assert.equal(new Set(feed.events.map((e) => e.id)).size, 4);
+  assert.equal(new Set(feed.events.map((e) => e.id)).size, 5);
   assert.equal(feed.events[1].topic, "bug/x");
   assert.equal(feed.events[1].sessionId, "aaaa1111");
 });
@@ -48,6 +48,47 @@ test("changes show up on the next read without duplicating entries", async () =>
   const updated = await read();
   assert.deepEqual([updated.events[0].kind, updated.events[0].title], ["updated", "First"]);
   assert.equal(updated.events.length, saved.events.length);
+});
+
+test("sessions and prompts of the project join the feed in time order", async () => {
+  const f = fixture();
+  f.session("s1", "app", "/w/app", 9000, 1000, "Wrapped up");
+  f.session("s2", "other", "/w/other", 9000, 1000);
+  f.prompt("app", "s1", "show conflicts first", 5000);
+  f.prompt("other", "s2", "elsewhere", 5000);
+  f.observation({ project: "app", session: "s1", title: "Saved", createdAgo: 3000 });
+  const feed = await readFeed(f.db, "/w/app");
+  assert.ok(feed.project);
+  assert.deepEqual(feed.events.map((e) => [e.kind, e.title, e.sessionId]), [
+    ["ended", "Wrapped up", "s1"], ["saved", "Saved", "s1"], ["prompt", "show conflicts first", "s1"], ["started", "/w/app", "s1"],
+  ]);
+  assert.equal(new Set(feed.events.map((e) => e.id)).size, 4);
+  assert.ok(feed.events.every((e) => e.sessionStarted && e.sessionEnded && e.at > 0));
+  assert.equal(feed.conflict, null);
+});
+
+test("only pending conflicts of the project are reported: newest one plus the total", async () => {
+  const f = fixture();
+  f.session("s1", "app", "/w/app");
+  for (const title of ["Old", "New", "Newer"]) f.observation({ project: "app", title, type: "decision", topic: "arch/feed" });
+  f.observation({ project: "other", title: "Foreign" });
+  f.observation({ project: "app", title: "Dead", deletedAgo: 0 });
+  f.relation("New", "Old", { createdAgo: 9000 });
+  f.relation("Newer", "Old", { createdAgo: 1000, relation: "supersedes", confidence: 0.82 });
+  f.relation("New", "Newer", { status: "judged" });
+  f.relation("New", "Newer", { status: "orphaned" });
+  f.relation("New", "Newer", { supersededAgo: 0 });
+  f.relation("Foreign", "Old");
+  f.relation("Dead", "Old");
+  const feed = await readFeed(f.db, "/w/app");
+  assert.ok(feed.project && feed.conflict);
+  const { at, oldId, ...conflict } = feed.conflict;
+  assert.deepEqual(conflict, {
+    total: 2, relation: "supersedes", confidence: 0.82, topic: "arch/feed", title: "Newer", type: "decision",
+    oldTitle: "Old", oldType: "decision",
+  });
+  assert.equal(oldId, 1);
+  assert.ok(at > 0);
 });
 
 test("feed is capped", async () => {
