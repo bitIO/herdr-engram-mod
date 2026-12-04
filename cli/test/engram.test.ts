@@ -177,3 +177,32 @@ test("every feed event opens into its full record", async () => {
   assert.equal(await readDetail(f.db, by.updated.id), null);
   assert.equal(await readDetail(f.db, "p:1 or 1=1"), null);
 });
+
+test("all projects: every project's events and conflicts in one newest-first log, then back", async () => {
+  const f = fixture();
+  f.session("s1", "app", "/w/app", 9000);
+  f.session("s2", "other", "/w/other", 8000);
+  f.observation({ project: "app", session: "s1", title: "Old", createdAgo: 7000 });
+  f.observation({ project: "other", session: "s2", title: "New", content: "newer memory", revision: 2, createdAgo: 6000, updatedAgo: 3000 });
+  f.prompt("app", "s1", "hi", 1000);
+  f.relation("New", "Old", { createdAgo: 5_000_000 });
+  const own = await readFeed(f.db, "/w/app");
+  assert.ok(own.project);
+  assert.ok(own.events.every((e) => e.project === "app") && !own.all && !own.conflict);
+  const feed = await readFeed(f.db, "/w/app", 100, true);
+  assert.ok(feed.project);
+  assert.deepEqual(feed.events.map((e) => [e.kind, e.project]), [
+    ["prompt", "app"], ["updated", "other"], ["saved", "app"], ["started", "other"], ["started", "app"], ["conflict", "other"],
+  ]);
+  assert.deepEqual([feed.savedToday >= own.savedToday, feed.conflict?.total, feed.all], [true, 1, { workspace: "app", older: 0 }]);
+  // The cap counts what it leaves out, and never drops a pending conflict.
+  const capped = await readFeed(f.db, "/w/app", 2, true);
+  assert.ok(capped.project);
+  assert.deepEqual([capped.events.map((e) => e.kind), capped.all?.older], [["prompt", "updated", "conflict"], 3]);
+  // A workspace engram doesn't know still sees everything.
+  const unmapped = await readFeed(f.db, "/elsewhere", 100, true);
+  assert.ok(unmapped.project);
+  assert.deepEqual([unmapped.events.length, unmapped.all?.workspace], [6, null]);
+  const detail = await readDetail(f.db, feed.events[5].id);
+  assert.deepEqual([detail?.id, detail?.title, detail?.project, detail?.body], [feed.events[5].id, "New", "other", "newer memory"]);
+});

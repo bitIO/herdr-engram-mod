@@ -32,11 +32,13 @@ Or run it once with `herdr plugin action invoke herdr-engram.toggle`. Remove wit
 - `enter` opens the selected event: the full memory (or prompt, or session summary) with its metadata and,
   for revised memories, the first line the latest revision added or removed. In the detail, `↑` `↓` scroll,
   `[` `]` go to the previous / next event and `esc` goes back. Pending conflicts stay pinned on top.
+- `a` switches between the workspace's project and all projects. All projects is a one-line log, newest
+  first, with a project column; pending conflicts appear as ◆ lines, and `enter` on one opens the newer memory.
 - `q` closes the pane.
 
-The feed polls every 2 s and shows the 100 most recent events (read from engram's `observations`, `user_prompts` and `sessions` tables; one entry per observation, and hard-deleted records simply disappear). The conflict card shows the newest pending relation in `memory_relations` and how many are waiting; judge them in your agent. In panes under 18 rows (or 30 columns) it shrinks to one line. The database is `~/.engram/engram.db` (or `$ENGRAM_DATA_DIR/engram.db`), always opened with `sqlite3 -readonly`.
+The pane opens on the workspace's project. The feed polls every 2 s and shows the 100 most recent events (read from engram's `observations`, `user_prompts` and `sessions` tables; one entry per observation, and hard-deleted records simply disappear). The conflict card shows the newest pending relation in `memory_relations` and how many are waiting; judge them in your agent. In panes under 18 rows (or 30 columns) it shrinks to one line. The database is `~/.engram/engram.db` (or `$ENGRAM_DATA_DIR/engram.db`), always opened with `sqlite3 -readonly`.
 
-The project is the one engram recorded sessions for in the workspace directory (or its closest parent, else a subdirectory). A directory with no engram session yet shows a notice until the first one is recorded.
+The project is the one engram recorded sessions for in the workspace directory (or its closest parent, else a subdirectory). A directory with no engram session yet shows a notice until the first one is recorded; `a` still shows all projects.
 
 ### Test
 

@@ -39,6 +39,13 @@ test("pane process shows a change saved while it runs, and q closes it", { timeo
   await until("prompt #1");
   await press("[", "the full memory body");
   await press("\x1b", "enter  open");
+  // a switches to all projects and back.
+  f.session("bbbb", "elsewhere", "/w/elsewhere");
+  f.observation({ project: "elsewhere", session: "bbbb", title: "Foreign memory", createdAgo: -3000 });
+  await press("a", "Foreign memory");
+  await until("a  this project");
+  await press("a", "grouped by session");
+  assert.ok(!out.includes("Foreign memory"));
   child.stdin.write("q");
   assert.equal(await new Promise((resolve) => child.on("exit", resolve)), 0);
 });

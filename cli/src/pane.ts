@@ -18,6 +18,7 @@ const cwd = workspaceCwd(process.env);
 const db = dbPath();
 let snapshot: Snapshot | null = null;
 let error: string | null = null;
+let all = false; // scope: the workspace project, or all projects
 let selected: string | null = null;
 let opened: string | null = null; // event id shown in detail
 let loaded: { id: string; detail: Detail | null } | null = null;
@@ -36,7 +37,7 @@ function draw() {
 
 async function poll() {
   try {
-    snapshot = await readFeed(db, cwd);
+    await read();
     await load();
     error = null;
   } catch (e) {
@@ -44,6 +45,22 @@ async function poll() {
   }
   draw();
   setTimeout(poll, POLL_MS);
+}
+
+// A read that finishes after the scope changed again is dropped.
+async function read() {
+  const scope = all;
+  const next = await readFeed(db, cwd, undefined, scope);
+  if (scope === all) snapshot = next;
+}
+
+function toggleScope() {
+  all = !all;
+  selected = null;
+  read().then(draw, (e) => {
+    error = (e as Error).message;
+    draw();
+  });
 }
 
 // The open record is re-read on every poll, so new revisions show up while reading.
@@ -87,7 +104,7 @@ function scrollBy(by: number) {
 
 function move(step: number) {
   if (!snapshot?.project) return;
-  const order = displayOrder(snapshot.events);
+  const order = displayOrder(snapshot.events, !!snapshot.all);
   const index = Math.max(0, order.indexOf(selected ?? snapshot.events[0]?.id));
   const next = Math.min(order.length - 1, Math.max(0, index + step));
   selected = next <= 0 ? null : order[next];
@@ -108,6 +125,7 @@ process.stdin.on("data", (data) => {
   else if (!opened) {
     if (arrow) move(arrow);
     else if (key === "\r" || key === "\n") open();
+    else if (key === "a") toggleScope();
   } else if (arrow) scrollBy(arrow);
   else if (key === "[") step(-1);
   else if (key === "]") step(1);
