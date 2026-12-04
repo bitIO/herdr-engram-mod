@@ -1,0 +1,18 @@
+id = "herdr-engram"
+name = "Engram"
+version = "0.1.0"
+min_herdr_version = "0.9.0"
+description = "Live, read-only feed of engram memory activity"
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "toggle"
+title = "Toggle engram feed"
+contexts = ["global"]
+command = ["node", "src/toggle.ts"]
+
+[[panes]]
+id = "feed"
+title = "engram"
+placement = "split"
+command = ["node", "src/pane.ts"]
