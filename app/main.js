@@ -14,6 +14,14 @@ const COLOR = { observation: "#5fb0ae", session: "#6f9ee0", prompt: "#ab8ad8", c
 const SYNC = { ok: "#82b48c", degraded: "#d9ae5f", failing: "#e0625b" };
 const ATTENTION = { border: "#ec7b5d66", bg: "#ec7b5d14" };
 
+const EMPTY = {
+  Saved: "No saved memories in the last 24 hours.", Updated: "No updated memories in the last 24 hours.", Prompts: "No prompts in the last 24 hours.",
+  Sessions: "No sessions in the last 24 hours.", Conflicts: "No conflicts waiting for judgment.",
+};
+
+// What the panel lists: the feed's model, narrowed to the selected type.
+const listing = (feed, type) => (type && feed?.filtered ? feed.filtered(type) : feed?.model);
+
 const database = () => `${home()}/.engram/engram.db`;
 
 async function query(sql) {
@@ -55,6 +63,7 @@ export default class Engram extends View {
   init(_props, cx) {
     this.role = props()?.role ?? "panel";
     this.all = false;
+    this.type = null; // the counts-row type the feed is filtered to
     this.feed = null;
     this.error = null;
     this.busy = false;
@@ -120,6 +129,12 @@ export default class Engram extends View {
     this.refresh(cx);
   }
 
+  /** Selecting the selected type again, or null, clears the filter. */
+  select(type, cx) {
+    this.type = type === this.type ? null : type;
+    cx.notify();
+  }
+
   open(event, cx) {
     this.detail = event;
     this.record = undefined;
@@ -163,7 +178,8 @@ export default class Engram extends View {
       // Every redraw repaints the whole window: only when something visible changed.
       // An event opened from one space's feed doesn't belong to another's.
       const moved = Boolean(detail && !all && this.feed && this.feed.folder !== at);
-      if (!moved && JSON.stringify([feed, error, record, recordError]) === JSON.stringify([this.feed, this.error, this.record, this.recordError])) return;
+      const seen = (f, ...rest) => JSON.stringify([f, listing(f, this.type), ...rest]);
+      if (!moved && seen(feed, error, record, recordError) === seen(this.feed, this.error, this.record, this.recordError)) return;
       this.feed = feed;
       this.error = error;
       this.record = record;
@@ -192,6 +208,9 @@ export default class Engram extends View {
       .child(label);
     return h_flex().px(14).pb(6).items_center().border_b(1).border_color(t.border)
       .child(div().font_semibold().child("Feed"))
+      .when(Boolean(this.type), (el) => el.child(div().id("clear-filter").ml(8).px(7).rounded(6).border(1).border_color(t.accent).text_size(12).text_color(t.accent)
+        .cursor_pointer().hover((s) => s.bg(t.raised)).role("button").accessibility_label(`Clear the ${this.type} filter`)
+        .on_click((_e, cx) => this.select(null, cx)).child(`× ${this.type}`)))
       .child(div().flex_1())
       .child(h_flex().rounded(6).border(1).border_color(t.border).child(seg("scope-project", "Project", false)).child(seg("scope-all", "All", true)));
   }
@@ -218,9 +237,15 @@ export default class Engram extends View {
     return h_flex().mx(14).mt(12).mb(4).rounded(8).border(1).border_color(t.border).children(
       Object.entries(counts).map(([label, n], i) => {
         const hot = label === "Conflicts" && n > 0;
-        return v_flex().flex_1().items_center().py(5).when(i > 0, (el) => el.border_l(1).border_color(t.border))
-          .child(div().text_size(15).text_color(hot ? COLOR.conflict : t.foreground).child(String(n)))
-          .child(div().text_size(11.5).text_color(hot ? COLOR.conflict : t.muted).child(label));
+        const on = this.type === label;
+        const color = (plain) => (hot ? COLOR.conflict : on ? t.accent : plain);
+        return v_flex().id(`type-${label}`).flex_1().items_center().py(5).when(i > 0, (el) => el.border_l(1).border_color(t.border))
+          .cursor_pointer().hover((s) => s.bg(t.raised)).when(on, (el) => el.bg(t.raised))
+          .when(i === 0, (el) => el.rounded_l(7)).when(label === "Conflicts", (el) => el.rounded_r(7))
+          .role("button").aria_selected(on).accessibility_label(`Filter by ${label}: ${n}`)
+          .on_click((_e, cx) => this.select(label, cx))
+          .child(div().text_size(15).text_color(color(t.foreground)).child(String(n)))
+          .child(div().text_size(11.5).when(on, (el) => el.font_semibold()).text_color(color(t.muted)).child(label));
       }));
   }
 
@@ -264,11 +289,12 @@ export default class Engram extends View {
   content(t) {
     const list = this.error ? [this.message(t, this.error)] : [];
     if (!this.feed) return list.length ? list : [this.message(t, "Reading engram…")];
-    const m = this.feed.model;
+    const m = listing(this.feed, this.type);
     if (!m) return [...list, this.message(t, "No engram project for this space's folder. Choose All to see every project.")];
     if (m.attention.length) list.push(this.attention(t, m.attention));
     list.push(this.counts(t, m.counts));
-    if (!m.groups.length) list.push(this.message(t, "No memory activity in the last 24 hours."));
+    // With the pinned card up, an empty list under Conflicts is not an empty result.
+    if (!m.groups.length && !(this.type && m.attention.length)) list.push(this.message(t, EMPTY[this.type] ?? "No memory activity in the last 24 hours."));
     for (const group of m.groups) {
       list.push(div().px(14).pt(14).pb(6).text_size(11).font_semibold().text_color(t.muted).child(group.label.toUpperCase()));
       list.push(...group.sessions.map((s) => this.session(t, s)));

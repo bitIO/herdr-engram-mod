@@ -3,6 +3,13 @@
 const DAY = 86_400_000, MINUTE = 60_000;
 // shortcut: counts cover at most the newest EVENTS events of the last 24h; count in SQL if a day ever exceeds it.
 const EVENTS = 2000, EVENTS_PER_SESSION = 3, SESSIONS = 30;
+// shortcut: a filtered session lists at most this many cards; page or virtualize if one type ever needs more.
+const FILTERED_PER_SESSION = 20;
+// What each type of the counts row keeps in the feed. Deleted events belong to none.
+const TYPES = {
+  Saved: (i) => i.label === "Saved", Updated: (i) => i.label === "Updated", Prompts: (i) => i.label === "Prompt",
+  Sessions: (i) => i.kind === "session", Conflicts: (i) => i.kind === "conflict",
+};
 
 const quote = (s) => `'${String(s).replaceAll("\0", "").replaceAll("'", "''")}'`;
 
@@ -110,7 +117,8 @@ function sessionName(id) {
   return `session ${id.replace(/^ses_/, "").slice(0, 4)}`;
 }
 
-export function buildModel(raw, now, all) {
+/** type: a key of the counts, to list only that kind; counts, sync and note always cover everything. */
+export function buildModel(raw, now, all, type = null) {
   const events = raw.events.map((e) => ({ ...describe(e), id: `${e.entity}:${e.op}:${e.key}`, entity: e.entity, key: e.key, time: parseTime(e.at), session: e.session, project: e.project }));
   const conflicts = raw.conflicts.map((c) => ({
     id: c.key, entity: "conflict", key: c.key, kind: "conflict", label: "Conflict", title: line(c.title), old: line(c.old), topic: c.topic,
@@ -126,7 +134,9 @@ export function buildModel(raw, now, all) {
   const info = new Map(raw.sessions.map((s) => [s.id, s]));
   const grouped = new Map();
   // One project: conflicts are pinned above the counts. All projects: they sit in their session.
-  for (const item of all ? [...events, ...conflicts] : events) {
+  // Filtering by Conflicts also lists the ones behind the pinned card.
+  const carded = all ? conflicts : type === "Conflicts" ? conflicts.slice(1) : [];
+  for (const item of [...events, ...carded]) {
     const key = `${item.project}\n${item.session}`;
     if (!grouped.has(key)) grouped.set(key, []);
     grouped.get(key).push({ ...item, when: age(now - item.time) });
@@ -139,20 +149,25 @@ export function buildModel(raw, now, all) {
     const meta = ended ? `ended ${age(now - ended)} ago` : started ? `started ${age(now - started)} ago` : "";
     const bucket = live || now - latest <= 15 * MINUTE ? "Now" : now - latest <= 60 * MINUTE ? "Last hour" : "Earlier";
     // Pending conflicts always get a card; the newest other events fill what is left.
-    let room = EVENTS_PER_SESSION - items.filter((i) => i.kind === "conflict").length;
-    const cards = items.filter((i) => i.kind === "conflict" || room-- > 0);
-    return { key, name: sessionName(session), meta, live, project, latest, bucket, events: cards, more: items.length - cards.length };
+    const matched = type ? items.filter(TYPES[type]) : items;
+    let room = (type ? FILTERED_PER_SESSION : EVENTS_PER_SESSION) - matched.filter((i) => i.kind === "conflict").length;
+    const cards = matched.filter((i) => i.kind === "conflict" || room-- > 0);
+    // Sessions lists every session the count includes, even one that neither started nor ended today.
+    const listed = !type || cards.length > 0 || (type === "Sessions" && Boolean(session) && items.some((i) => i.kind !== "conflict"));
+    return { key, name: sessionName(session), meta, live, project, latest, bucket, listed, events: cards, more: matched.length - cards.length };
   }).sort((a, b) => b.latest - a.latest);
+  const listed = sessions.filter((s) => s.listed);
 
   const pending = (s) => s.events.some((e) => e.kind === "conflict");
-  let room = SESSIONS - sessions.filter(pending).length;
-  const shown = sessions.filter((s) => pending(s) || room-- > 0);
+  let room = SESSIONS - listed.filter(pending).length;
+  const shown = listed.filter((s) => pending(s) || room-- > 0);
   const groups = ["Now", "Last hour", "Earlier"].map((label) => ({ label, sessions: shown.filter((s) => s.bucket === label) })).filter((g) => g.sessions.length);
   const last = Math.max(...events.map((e) => e.time));
   const projects = new Set(events.map((e) => e.project).filter(Boolean)).size;
   const note = all ? `${projects} ${projects === 1 ? "project" : "projects"} active today` : events.length ? `last change ${age(now - last)} ago` : "no changes today";
   const sync = syncState(raw.sync), pushed = parseTime(raw.sync?.pushed);
-  return { counts, attention: all ? [] : conflicts, groups, hidden: sessions.length - shown.length, sync, pushed: pushed ? age(now - pushed) : null, live: sessions.filter((s) => s.live).length, note };
+  const attention = all || (type && type !== "Conflicts") ? [] : conflicts;
+  return { counts, attention, groups, hidden: listed.length - shown.length, sync, pushed: pushed ? age(now - pushed) : null, live: sessions.filter((s) => s.live).length, note };
 }
 
 export function explain(message, db) {
@@ -230,9 +245,10 @@ export async function loadDetail(query, { entity, key }) {
   return buildDetail(entity, record, before);
 }
 
-/** query(sql) resolves with sqlite3's stdout. */
+/** query(sql) resolves with sqlite3's stdout. filtered(type) is the model with only that kind listed, from the same read. */
 export async function loadFeed(query, { all, folder, home, now }) {
   const project = all ? null : resolveProject(folder, home, JSON.parse(await query(DIRECTORIES_SQL)));
   if (!all && project === null) return { project: null, model: null };
-  return { project, model: buildModel(JSON.parse(await query(feedSql(project, now))), now, all) };
+  const raw = JSON.parse(await query(feedSql(project, now)));
+  return { project, model: buildModel(raw, now, all), filtered: (type) => buildModel(raw, now, all, type) };
 }

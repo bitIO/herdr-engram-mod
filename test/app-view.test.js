@@ -19,6 +19,7 @@ const element = () => {
         if (name === "child") node.kids.push(args[0]);
         else if (name === "children") node.kids.push(...args[0]);
         else if (name === "id") node.key = args[0];
+        else if (name === "aria_selected") node.selected = args[0];
         else if (name === "on_click") node.handlers.click = args[0];
         else if (name === "when" && args[0]) args[1](proxy);
         return proxy;
@@ -110,6 +111,65 @@ test("the block shows the feed, toggles scope, polls gently and closes", async (
   assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
   find(view.render(cx), "close").handlers.click({}, cx);
   assert.deepEqual(calls.at(-1), { run: "layout.hide", args: { id: "engram-panel" } });
+});
+
+test("clicking a type filters and highlights it, survives scope and polls, and clears", async () => {
+  visible = true;
+  space = `${HOME}/dev/alpha`;
+  const view = new Engram();
+  view.init(null, cx);
+  await settle();
+  const body = () => text(find(view.render(cx), "engram-body"));
+  const click = (key) => find(view.render(cx), key).handlers.click({}, cx);
+  const selected = () => ["Saved", "Updated", "Prompts", "Sessions", "Conflicts"].filter((l) => find(view.render(cx), `type-${l}`).selected);
+  assert.deepEqual([selected(), find(view.render(cx), "clear-filter")], [[], undefined]);
+
+  click("type-Prompts");
+  assert.deepEqual(selected(), ["Prompts"]);
+  assert.ok(find(view.render(cx), "observation:save:o1") === undefined && find(view.render(cx), "prompt:save:p1"));
+  assert.ok(!body().includes("waiting for judgment")); // another type: the pinned conflict hides
+  assert.equal(text(find(view.render(cx), "clear-filter")), "× Prompts");
+
+  timers.findLast((t) => t.ms === 3000).f(cx); // a poll keeps it
+  await settle();
+  click("scope-all"); // and so does the scope
+  await settle();
+  assert.deepEqual(selected(), ["Prompts"]);
+  assert.ok(find(view.render(cx), "prompt:save:p1") && !body().includes("beta"));
+
+  click("type-Prompts"); // again: cleared
+  assert.deepEqual(selected(), []);
+  assert.ok(body().includes("beta"));
+
+  click("scope-project");
+  await settle();
+  click("type-Conflicts");
+  assert.ok(body().includes("waiting for judgment"));
+  assert.ok(!body().includes("No conflicts") && !find(view.render(cx), "prompt:save:p1"));
+  click("clear-filter");
+  assert.deepEqual(selected(), []);
+  assert.ok(find(view.render(cx), "prompt:save:p1"));
+
+  space = `${HOME}/dev/beta`; // beta has no prompts
+  click("type-Prompts");
+  timers.findLast((t) => t.ms === 3000).f(cx);
+  await settle();
+  assert.ok(body().includes("No prompts in the last 24 hours."));
+  space = `${HOME}/dev/alpha`;
+  assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
+});
+
+test("an unchanged poll does not redraw a filtered feed", async () => {
+  const view = new Engram();
+  view.init(null, cx);
+  await settle();
+  view.select("Saved", cx);
+  let redraws = 0;
+  const counting = { ...cx, notify: () => redraws++, spawn: (f) => jobs.push(f(counting)) };
+  const poll = timers.findLast((t) => t.ms === 3000);
+  poll.f(counting);
+  await settle();
+  assert.equal(redraws, 0);
 });
 
 test("a card opens the memory behind it, with status pinned, and back returns to the feed", async () => {
