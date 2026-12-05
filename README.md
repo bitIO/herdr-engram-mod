@@ -126,6 +126,11 @@ To uninstall, remove both nodes from the layout and the line from `keys.json`, t
   the palette entry "engram: toggle project / all projects". To bind a key, add
   `"cmd-alt-shift-e": "engram.toggle"` (or any free key) under `"global"` in `keys.json`; it reaches
   the panel only while it is shown.
+- Click a type in the counts row (**Saved**, **Updated**, **Prompts**, **Sessions**, **Conflicts**) to list
+  only that kind; the type is highlighted. Click it again, or the **× type** chip next to **Feed**, to clear.
+  The filter stays across **Project / All** and polls. The pinned conflict hides while another type is
+  selected; **Conflicts** also lists the pending ones behind it, and **Sessions** every session with its
+  start and end. A filtered session shows up to 20 cards; deleted memories show only unfiltered.
 - Click a card (or the pinned conflict) to read the full memory behind it, with its metadata; sync and
   conflict status stay on top. **‹ Feed** goes back.
 - A toast appears once for each new pending conflict (any project; click it to open the panel) and when

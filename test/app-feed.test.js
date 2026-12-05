@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, NOW, HOME } from "../fixtures/app-engram.js";
-import { loadFeed, loadDetail, resolveProject, sqliteArgs, feedSql, explain, parseTime, age, markdown } from "../app/feed.js";
+import { loadFeed, loadDetail, buildModel, resolveProject, sqliteArgs, feedSql, explain, parseTime, age, markdown } from "../app/feed.js";
 
 const dir = mkdtempSync(join(tmpdir(), "engram-app-"));
 const db = fixture(dir);
@@ -54,6 +54,36 @@ test("all projects: every project, conflicts as cards in their session", async (
   assert.ok(events(model).some((e) => e.kind === "conflict"));
   assert.ok(model.groups.flatMap((g) => g.sessions).some((s) => s.project === "beta"));
   assert.equal(model.note, "2 projects active today");
+});
+
+test("filtered by type: only that kind is listed, counts and status stay whole", async () => {
+  const { model, filtered } = await load();
+  const listed = (m) => events(m).map((e) => e.label);
+  for (const [type, labels] of [["Saved", ["Saved", "Saved", "Saved"]], ["Updated", ["Updated"]], ["Prompts", ["Prompt"]], ["Sessions", ["Ended", "Started", "Started"]]]) {
+    const m = filtered(type);
+    assert.deepEqual(listed(m).sort(), labels.sort(), type);
+    assert.deepEqual([m.counts, m.sync, m.live, m.note, m.attention], [model.counts, model.sync, model.live, model.note, []], type);
+  }
+  assert.deepEqual([filtered("Conflicts").attention.length, listed(filtered("Conflicts"))], [1, []]); // the only one is pinned
+  const all = await load({ all: true });
+  assert.deepEqual(listed(all.filtered("Conflicts")), ["Conflict"]);
+  assert.equal(all.filtered("Sessions").groups.flatMap((g) => g.sessions).length, all.model.counts.Sessions);
+});
+
+test("filtered by type: older conflicts, quiet sessions and long sessions are all reachable", () => {
+  const at = (s) => new Date(NOW - s * 1000).toISOString().replace("T", " ").slice(0, 19);
+  const raw = {
+    events: Array.from({ length: 25 }, (_, i) => ({ entity: "prompt", key: `p${i}`, op: "save", project: "alpha", at: at(i), session: "s", content: "x" })),
+    conflicts: ["new", "old"].map((key, i) => ({ key, at: at(i), title: key, old: "x", project: "alpha", session: "s" })),
+    sessions: [{ id: "s", started: at(200000), ended: null }],
+  };
+  const [prompts] = buildModel(raw, NOW, false, "Prompts").groups[0].sessions;
+  assert.deepEqual([prompts.events.length, prompts.more], [20, 5]);
+  const conflicts = buildModel(raw, NOW, false, "Conflicts");
+  assert.deepEqual([conflicts.attention.map((c) => c.key), events(conflicts).map((c) => c.key)], [["new", "old"], ["old"]]);
+  const [quiet] = buildModel(raw, NOW, false, "Sessions").groups[0].sessions; // no start or end today
+  assert.deepEqual([quiet.events, quiet.more], [[], 0]);
+  assert.deepEqual(buildModel(raw, NOW, false, "Updated").groups, []);
 });
 
 test("all projects: a pending conflict is never cut by the card or session caps", async () => {
