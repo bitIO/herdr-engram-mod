@@ -71,7 +71,8 @@ export default class Engram extends View {
     // The button is always on screen, so it announces even before the hidden panel has ever started.
     if (this.role === "toggle") return;
     // engram has no push. Poll gently, and not at all while the window can't be seen.
-    cx.timer.every(3000, (cx) => { if (window()?.visible !== false) this.refresh(cx); });
+    // shortcut: a palette dialog opened while the panel is hidden doesn't poll either; tell dialog from block if that matters.
+    cx.timer.every(3000, (cx) => { if (window()?.visible !== false && !panel()?.hidden) this.refresh(cx); });
     this.refresh(cx);
     cx.spawn(async (cx) => {
       for (;;) {
