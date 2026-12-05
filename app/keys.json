@@ -1,0 +1,5 @@
+{
+  "global": {
+    "cmd-alt-e": "layout.toggle:engram-panel"
+  }
+}

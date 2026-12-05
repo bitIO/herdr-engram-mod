@@ -75,8 +75,9 @@ cd cli && node --test
 
 ## herdr-app mod (`app/`)
 
-A sidebar block with the live feed of the last 24 hours: saved, updated and deleted memories, prompts,
-sessions and conflicts waiting for judgment, grouped by session, plus sync health.
+A tab-bar button that shows or hides a panel with the live feed of the last 24 hours: saved, updated
+and deleted memories, prompts, sessions and conflicts waiting for judgment, grouped by session, plus
+sync health.
 
 Requires herdr-app, engram 3.7.x (`~/.engram/engram.db`) and `sqlite3` on the `PATH`.
 
@@ -88,21 +89,51 @@ mkdir -p ~/.config/herdr-app/mods/engram
 cp -R app/. ~/.config/herdr-app/mods/engram/
 ```
 
-The folder must be named `engram`. herdr-app docks the block on the right of the shown layout the first
-time it sees it. Run the `cp` again to update; delete the folder to uninstall.
+The folder must be named `engram`. The mod doesn't dock itself: add two nodes to your layout
+(`~/.config/herdr-app/layouts/<name>.json`; shipped layouts can't take new nodes, so run
+`herdr-app do layout.clone '{"name":"main"}'` first if you are on one).
 
+The button, as a child of the tab bar row (`tabs-row`), after the tabs:
+
+```json
+{ "id": "engram-toggle", "type": "block", "size": { "px": 96 },
+  "content": { "mod": "engram", "props": { "role": "toggle" } } }
+```
+
+The panel, as the last child of the row that holds the panes (`work-body`):
+
+```json
+{ "id": "engram-panel", "type": "column", "size": { "px": 380 }, "min": 320, "max": 720, "hidden": true,
+  "children": [ { "id": "engram", "type": "block", "content": { "mod": "engram" } } ] }
+```
+
+Keep the id `engram-panel`: the button, the key, `×` and the toasts use it. For the show / hide key,
+add the line from [`app/keys.json`](app/keys.json) under `"global"` in `~/.config/herdr-app/keys.json`:
+
+```json
+"cmd-alt-e": "layout.toggle:engram-panel"
+```
+
+Run the `cp` again to update. If an earlier version docked an `engram` block on its own, delete that
+node (the block whose `content.mod` is `engram`) from the layout before adding these.
+
+To uninstall, remove both nodes from the layout and the line from `keys.json`, then delete
+`~/.config/herdr-app/mods/engram/`.
+
+- The **engram** button in the tab bar, `cmd-alt-e` and the palette entry "engram: show / hide the
+  panel" show or hide the panel; its `×` hides it.
 - The feed follows the active space's folder. **Project / All** in the block switches scope, as does
   the palette entry "engram: toggle project / all projects". To bind a key, add
-  `"cmd-alt-e": "engram.toggle"` (or any free key) under `"global"` in `~/.config/herdr-app/keys.json`.
+  `"cmd-alt-shift-e": "engram.toggle"` (or any free key) under `"global"` in `keys.json`; it reaches
+  the panel only while it is shown.
 - Click a card (or the pinned conflict) to read the full memory behind it, with its metadata; sync and
   conflict status stay on top. **‹ Feed** goes back.
-- A toast appears once for each new pending conflict (any project; click it to open the block) and when
+- A toast appears once for each new pending conflict (any project; click it to open the panel) and when
   cloud sync turns degraded, failing or recovers. The Dock icon badge (macOS) counts pending conflicts,
   plus 1 while sync is failing. This checks every 10 seconds, also while the window is hidden, as long as
-  the block is in the layout. Conflicts already pending on first run only count in the badge. herdr-app's
-  own toast shows just the first line of the text.
-- `×` hides the block. Bring it back with `herdr-app do layout.show '{"id":"<block id>"}'` (the id is in
-  the layout file), or use the palette entry "engram: open the feed in a dialog".
+  the button or the panel is in the layout. Conflicts already pending on first run only count in the
+  badge. herdr-app's own toast shows just the first line of the text.
+- The palette entry "engram: open the feed in a dialog" works without the layout nodes.
 - It polls every 3 seconds, and not while the window is hidden. The database is only opened with
   `sqlite3 -readonly`.
 
