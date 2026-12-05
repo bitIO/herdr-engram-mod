@@ -1,4 +1,6 @@
 // engram: the live memory feed beside your agents. Read-only.
+// Roles (props.role): the panel (default, also the dialog); "toggle", the tab-bar button that shows
+// or hides the layout's "engram-panel" node.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
@@ -6,6 +8,7 @@ import { spaces, exec, home, theme, run, window, layout, props, closeOverlay, ne
 import { loadFeed, loadDetail, sqliteArgs, explain, age } from "./feed.js";
 import { watch, WATCH_SQL } from "./watch.js";
 
+const PANEL = "engram-panel"; // the layout node the button, the key and × show and hide
 const VERSION = "v0.1.0";
 const COLOR = { observation: "#5fb0ae", session: "#6f9ee0", prompt: "#ab8ad8", conflict: "#ec7b5d" };
 const SYNC = { ok: "#82b48c", degraded: "#d9ae5f", failing: "#e0625b" };
@@ -21,24 +24,36 @@ async function query(sql) {
 
 const folder = () => spaces().find((s) => s.active)?.folder ?? null;
 
-function blockId(node) {
-  if (!node) return null;
-  if (node.content?.mod === "engram") return node.id;
-  for (const child of [...(node.children ?? []), ...(node.floating ?? [])]) {
-    const found = blockId(child);
+function find(node) {
+  if (node?.id === PANEL) return node;
+  for (const child of [...(node?.children ?? []), ...(node?.floating ?? [])]) {
+    const found = find(child);
     if (found) return found;
   }
   return null;
 }
 
+const panel = () => find(layout()?.root ?? layout());
+
 function close() {
   if (props()?.overlay) return closeOverlay(props().overlay);
-  const id = blockId(layout()?.root ?? layout());
-  if (id) run("layout.hide", { id });
+  run("layout.hide", { id: PANEL });
+}
+
+function toggleButton(t) {
+  const node = panel(), on = Boolean(node && !node.hidden);
+  return h_flex().size_full().pr(10).items_center().bg(t.chrome).border_b(1).border_color(t.border)
+    .child(h_flex().id("toggle-engram").h(26).px(8).gap(5).flex_none().items_center().rounded(6).cursor_pointer()
+      .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+      .hover((s) => s.bg(t.hover)).on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(() => run("layout.toggle", { id: PANEL }))
+      .child(svg("mods/engram/engram.svg").size(16).text_color(COLOR.observation))
+      .child("engram"));
 }
 
 export default class Engram extends View {
   init(_props, cx) {
+    this.role = props()?.role ?? "panel";
     this.all = false;
     this.feed = null;
     this.error = null;
@@ -53,6 +68,8 @@ export default class Engram extends View {
     // Toasts and the Dock badge matter most while the window is hidden, so this one never pauses.
     cx.timer.every(10000, (cx) => this.announce(cx));
     this.announce(cx);
+    // The button is always on screen, so it announces even before the hidden panel has ever started.
+    if (this.role === "toggle") return;
     // engram has no push. Poll gently, and not at all while the window can't be seen.
     cx.timer.every(3000, (cx) => { if (window()?.visible !== false) this.refresh(cx); });
     this.refresh(cx);
@@ -77,8 +94,7 @@ export default class Engram extends View {
           try { closeOverlay(this.sticky); } catch {} // already dismissed
           this.sticky = null;
         }
-        const id = blockId(layout()?.root ?? layout());
-        const action = id ? { name: "layout.show", args: { id } } : { name: "mod.open", args: { name: "engram" } };
+        const action = panel() ? { name: "layout.show", args: { id: PANEL } } : { name: "mod.open", args: { name: "engram" } };
         for (const { sticky, ...toast } of toasts) {
           const posted = notify({ ...toast, action });
           if (sticky) this.sticky = posted;
@@ -164,7 +180,7 @@ export default class Engram extends View {
       .when(Boolean(chip), (el) => el.child(div().min_w(0).truncate().px(7).rounded(6).border(1).border_color(t.border).bg(t.raised).text_size(12).text_color(this.all ? t.foreground : t.muted).child(chip)))
       .child(div().flex_1())
       .child(div().text_size(12).text_color(t.muted).child(VERSION))
-      .child(div().id("close").px(4).text_size(15).text_color(t.muted).hover((s) => s.text_color(t.foreground)).on_click(() => close()).child("×"));
+      .child(div().id("close").px(4).cursor_pointer().text_size(15).text_color(t.muted).hover((s) => s.text_color(t.foreground)).on_click(() => close()).child("×"));
   }
 
   tabs(t) {
@@ -318,6 +334,7 @@ export default class Engram extends View {
 
   render() {
     const t = theme();
+    if (this.role === "toggle") return toggleButton(t);
     const root = v_flex().size_full().bg(t.chrome).text_color(t.foreground).text_size(13).child(this.header(t));
     if (this.detail) return root.child(this.status(t)).children(this.opened(t));
     return root

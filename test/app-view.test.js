@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, HOME } from "../fixtures/app-engram.js";
@@ -35,6 +35,7 @@ process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 const db = fixture(dir);
 const calls = [], timers = [], commands = [];
 const store = new Map(), posted = [], badges = [], closed = [];
+let blockProps = null, panelHidden = false;
 let visible = true, space = `${HOME}/dev/alpha`;
 globalThis.fake = {
   element,
@@ -49,8 +50,8 @@ globalThis.fake = {
     theme: () => ({}),
     run: (name, args) => calls.push({ run: name, args }),
     window: () => ({ visible }),
-    layout: () => ({ type: "row", children: [{ id: "b7", content: { mod: "engram" } }] }),
-    props: () => null,
+    layout: () => ({ type: "row", children: [{ id: "engram-panel", hidden: panelHidden, children: [{ id: "engram", content: { mod: "engram" } }] }] }),
+    props: () => blockProps,
     closeOverlay: (id) => closed.push(id),
     nextCommand: () => new Promise((resolve) => commands.push(resolve)),
     checking: () => false,
@@ -108,7 +109,7 @@ test("the block shows the feed, toggles scope, polls gently and closes", async (
 
   assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
   find(view.render(cx), "close").handlers.click({}, cx);
-  assert.deepEqual(calls.at(-1), { run: "layout.hide", args: { id: "b7" } });
+  assert.deepEqual(calls.at(-1), { run: "layout.hide", args: { id: "engram-panel" } });
 });
 
 test("a card opens the memory behind it, with status pinned, and back returns to the feed", async () => {
@@ -163,7 +164,7 @@ test("announces a new conflict and sync changes once, even while hidden, and bad
   writable.exec("update sync_state set lifecycle = 'degraded', consecutive_failures = 3, last_error = '401 Unauthorized'");
   await tick();
   assert.deepEqual(posted.map((n) => n.title), ["Conflict in beta", "Sync failing"]);
-  assert.deepEqual(posted[0].action, { name: "layout.show", args: { id: "b7" } });
+  assert.deepEqual(posted[0].action, { name: "layout.show", args: { id: "engram-panel" } });
   assert.equal(badges.at(-1), "3");
   await tick();
   assert.equal(posted.length, 2);
@@ -184,4 +185,44 @@ test("a fresh run never closes an overlay id persisted by an earlier one", async
   await settle();
   assert.deepEqual(posted.map((n) => n.title), ["Sync caught up"]);
   assert.deepEqual(closed, []);
+});
+
+test("the tab-bar button shows or hides the panel, and announces without polling the feed", async () => {
+  blockProps = { role: "toggle" };
+  panelHidden = true;
+  store.clear();
+  badges.length = 0;
+  const [before, polls, listening] = [calls.length, timers.filter((t) => t.ms === 3000).length, commands.length];
+  const button = new Engram();
+  button.init(null, cx);
+  await settle();
+  assert.equal(calls.length, before + 1); // only the watch query
+  assert.equal(badges.length, 1);
+  assert.equal(timers.filter((t) => t.ms === 3000).length, polls);
+  assert.equal(commands.length, listening); // engram.toggle stays the panel's
+  const screen = button.render(cx);
+  assert.equal(text(screen), "|engram");
+  find(screen, "toggle-engram").handlers.click({}, cx);
+  assert.deepEqual(calls.at(-1), { run: "layout.toggle", args: { id: "engram-panel" } });
+  blockProps = null;
+});
+
+test("in a dialog, × closes the dialog and leaves the panel alone", async () => {
+  blockProps = { overlay: "o9" };
+  const view = new Engram();
+  view.init(null, cx);
+  await settle();
+  const before = calls.filter((c) => c.run).length;
+  find(view.render(cx), "close").handlers.click({}, cx);
+  assert.equal(closed.at(-1), "o9");
+  assert.equal(calls.filter((c) => c.run).length, before);
+  blockProps = null;
+});
+
+test("the mod never docks itself, and ships a show / hide command and key", () => {
+  const json = (file) => JSON.parse(readFileSync(new URL(`../app/${file}`, import.meta.url), "utf8"));
+  assert.equal(json("mod.json").place, "none");
+  assert.deepEqual(json("mod.json").palette.map((p) => p.command), ["layout.toggle", "engram.toggle", "mod.open"]);
+  assert.deepEqual(json("mod.json").palette[0].args, { id: "engram-panel" });
+  assert.deepEqual(json("keys.json"), { global: { "cmd-alt-e": "layout.toggle:engram-panel" } });
 });
