@@ -108,7 +108,10 @@ test("pane follows the focused pane's folder, falling back to the workspace's pr
   list("/nowhere"); // focused folder in no project: the workspace's
   await until("App memory");
   out = "";
-  list(null); // the feed pane itself is focused: the last folder stays
+  list("/w/other");
+  await until("Other memory");
+  out = "";
+  list(null); // the feed pane itself is focused: the last folder stays, not the workspace's
   await new Promise((r) => setTimeout(r, 2500));
-  assert.ok(!strip(out).includes("Other memory"));
+  assert.ok(!strip(out).includes("App memory"));
 });
