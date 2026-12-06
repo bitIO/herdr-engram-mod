@@ -148,7 +148,7 @@ To uninstall, remove both nodes from the layout and the line from `keys.json`, t
 ### Test
 
 ```sh
-node --test app/test/*.test.js   # from the repo root
+node --test
 ```
 
 ## Specs
