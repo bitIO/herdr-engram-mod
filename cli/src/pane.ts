@@ -1,5 +1,7 @@
 // The feed pane process: poll engram, redraw, handle keys.
-import { dbPath, readDetail, readFeed, type Detail, type Snapshot } from "./engram.ts";
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+import { dbPath, pickCwd, readDetail, readFeed, type Detail, type Snapshot } from "./engram.ts";
 import { displayOrder, maxScroll, render, type View } from "./render.ts";
 
 const POLL_MS = 2000; // gentle: engram has no push
@@ -14,7 +16,32 @@ function workspaceCwd(env: NodeJS.ProcessEnv): string {
   }
 }
 
-const cwd = workspaceCwd(process.env);
+const workspaceFolder = workspaceCwd(process.env);
+const root = resolve(import.meta.dirname, ".."); // the feed pane itself runs here
+// last folder of a focused pane that isn't this one; the one focused when the pane was opened to begin with
+const context = (() => {
+  try {
+    return JSON.parse(process.env.HERDR_PLUGIN_CONTEXT_JSON ?? "{}");
+  } catch {
+    return {};
+  }
+})();
+let focusedFolder: string = context.focused_pane_cwd || "";
+let cwd = workspaceFolder;
+
+// Follow the focused pane's folder, falling back to the workspace's when that is in no project.
+// herdr is asked for the workspace's panes; a failure keeps the last folder.
+async function follow() {
+  const workspace = process.env.HERDR_WORKSPACE_ID || context.workspace_id; // shortcut: assumes one of the two is set, else the workspace folder is used
+  if (workspace) {
+    const listed = spawnSync(process.env.HERDR_BIN_PATH || "herdr", ["pane", "list", "--workspace", workspace], { encoding: "utf8", timeout: 5000 });
+    try {
+      const panes: { cwd?: string | null; focused?: boolean }[] = JSON.parse(listed.stdout).result.panes;
+      focusedFolder = panes.find((p) => p.focused && p.cwd && p.cwd !== root)?.cwd ?? focusedFolder;
+    } catch {}
+  }
+  cwd = await pickCwd(db, [focusedFolder, workspaceFolder].filter(Boolean));
+}
 const db = dbPath();
 let snapshot: Snapshot | null = null;
 let error: string | null = null;
@@ -37,6 +64,7 @@ function draw() {
 
 async function poll() {
   try {
+    await follow();
     await read();
     await load();
     error = null;
@@ -49,8 +77,8 @@ async function poll() {
 
 // A read that finishes after the scope changed again is dropped.
 async function read() {
-  const scope = all;
-  const next = await readFeed(db, cwd, undefined, scope);
+  const [scope, folder] = [all, cwd];
+  const next = await readFeed(db, folder, undefined, scope);
   if (scope === all) snapshot = next;
 }
 

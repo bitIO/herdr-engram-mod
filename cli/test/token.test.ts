@@ -54,14 +54,31 @@ test("status counts each workspace's project: saves in the last hour, live sessi
   assert.deepEqual((await readStatus(f.db, [])).sync, { state: "ok", waiting: 0 });
 });
 
+test("a workspace's token follows its focused pane when that is in a project, else its first pane in one", async () => {
+  const f = fixture();
+  f.session("a", "app", "/w/app", 5 * MIN);
+  f.session("o", "other", "/w/other", 5 * MIN);
+  f.observation({ project: "other", session: "o", title: "Other", createdAgo: MIN });
+  const pick = async (panes: { cwd: string; focused?: boolean }[]) => {
+    const sorted = [...panes].sort((a, b) => Number(!!b.focused) - Number(!!a.focused));
+    return (await readStatus(f.db, sorted.map((p) => p.cwd))).activity.find(Boolean)!.saved;
+  };
+  assert.equal(await pick([{ cwd: "/w/app" }, { cwd: "/w/other", focused: true }]), 1);
+  assert.equal(await pick([{ cwd: "/w/app" }, { cwd: "/nowhere", focused: true }]), 0);
+});
+
 function fakeHerdr() {
   const f = fixture();
   f.session("aaaa", "app", "/w/app");
+  f.session("oooo", "other", "/w/other");
+  f.observation({ project: "other", session: "oooo", title: "Other one" });
+  f.observation({ project: "other", session: "oooo", title: "Other two" });
   const log = join(f.dir, "calls");
   const gone = join(f.dir, "gone");
   const bin = join(f.dir, "herdr");
   const panes = JSON.stringify({ result: { panes: [
     { workspace_id: "w1", cwd: root }, { workspace_id: "w1", cwd: "/w/app" }, { workspace_id: "w1", cwd: "/w/app" },
+    { workspace_id: "w3", cwd: "/w/app" }, { workspace_id: "w3", cwd: "/w/other", focused: true },
     { workspace_id: "w2", cwd: "/nowhere" },
   ] } });
   writeFileSync(bin, `#!/bin/sh
@@ -93,6 +110,7 @@ test("poller reports the token per workspace, follows changes, runs once and exi
   f.observation({ project: "app", session: "aaaa", title: "Saved live" });
   await until("engram ● 1 saved/1h");
   assert.ok(!f.calls().includes("report-metadata w2"));
+  assert.match(f.calls(), /report-metadata w3 .*engram ● 2 saved\/1h/); // the focused pane's project, not the first pane's
   writeFileSync(f.gone, "");
   assert.equal(await exit, 0);
   assert.ok(!existsSync(f.lock));
