@@ -4,7 +4,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { spaces, exec, home, theme, run, window, layout, props, closeOverlay, nextCommand, checking, shared, setShared, notify, setBadge } from "herdr";
+import { spaces, focused, exec, home, theme, run, window, layout, props, closeOverlay, nextCommand, checking, shared, setShared, notify, setBadge } from "herdr";
 import { loadFeed, loadDetail, sqliteArgs, explain, age } from "./feed.js";
 import { watch, WATCH_SQL } from "./watch.js";
 
@@ -30,7 +30,8 @@ async function query(sql) {
   return r.stdout;
 }
 
-const folder = () => spaces().find((s) => s.active)?.folder ?? null;
+// The focused pane's live folder, else the active space's: a space can hold panes of several projects.
+const folder = () => focused()?.cwd ?? spaces().find((s) => s.active)?.folder ?? null;
 
 function find(node) {
   if (node?.id === PANEL) return node;

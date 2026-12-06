@@ -37,11 +37,12 @@ const db = fixture(dir);
 const calls = [], timers = [], commands = [];
 const store = new Map(), posted = [], badges = [], closed = [];
 let blockProps = null, panelHidden = false;
-let visible = true, space = `${HOME}/dev/alpha`;
+let visible = true, space = `${HOME}/dev/alpha`, pane = null;
 globalThis.fake = {
   element,
   herdr: {
     spaces: () => [{ active: true, folder: space }],
+    focused: () => (pane ? { cwd: pane } : null),
     // Same arguments the mod builds, pointed at the fixture instead of ~/.engram.
     exec: async (cmd, args) => {
       calls.push({ cmd, args });
@@ -285,4 +286,17 @@ test("the mod never docks itself, and ships a show / hide command and key", () =
   assert.deepEqual(json("mod.json").palette.map((p) => p.command), ["layout.toggle", "engram.toggle", "mod.open"]);
   assert.deepEqual(json("mod.json").palette[0].args, { id: "engram-panel" });
   assert.deepEqual(json("keys.json"), { global: { "cmd-alt-e": "layout.toggle:engram-panel" } });
+});
+
+test("the focused pane's folder picks the project over the active space's", async () => {
+  space = `${HOME}/dev/alpha`;
+  pane = `${HOME}/dev/beta`;
+  const view = new Engram();
+  view.init(null, cx);
+  await settle();
+  assert.equal(view.feed.folder, pane);
+  pane = null;
+  view.refresh(cx);
+  await settle();
+  assert.equal(view.feed.folder, space);
 });

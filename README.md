@@ -122,7 +122,7 @@ To uninstall, remove both nodes from the layout and the line from `keys.json`, t
 
 - The **engram** button in the tab bar, `cmd-alt-e` and the palette entry "engram: show / hide the
   panel" show or hide the panel; its `×` hides it.
-- The feed follows the active space's folder. **Project / All** in the block switches scope, as does
+- The feed follows the focused pane's folder (else the active space's). **Project / All** in the block switches scope, as does
   the palette entry "engram: toggle project / all projects". To bind a key, add
   `"cmd-alt-shift-e": "engram.toggle"` (or any free key) under `"global"` in `keys.json`; it reaches
   the panel only while it is shown.
