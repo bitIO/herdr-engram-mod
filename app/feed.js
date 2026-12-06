@@ -252,3 +252,6 @@ export async function loadFeed(query, { all, folder, home, now }) {
   const raw = JSON.parse(await query(feedSql(project, now)));
   return { project, model: buildModel(raw, now, all), filtered: (type) => buildModel(raw, now, all, type) };
 }
+
+/** True when a read moved the panel from one project to another: not the first read, not a scope switch, not a refresh of the same project. */
+export const projectSwitched = (prev, next) => Boolean(prev && next && !prev.all && !next.all && prev.project && next.project && prev.project !== next.project);

@@ -126,6 +126,9 @@ To uninstall, remove both nodes from the layout and the line from `keys.json`, t
   the palette entry "engram: toggle project / all projects". To bind a key, add
   `"cmd-alt-shift-e": "engram.toggle"` (or any free key) under `"global"` in `keys.json`; it reaches
   the panel only while it is shown.
+- When focusing a pane switches the panel to another project, the project chip in the header pulses for
+  under a second. It doesn't pulse on first load, on polls of the same project, or when switching
+  **Project / All**. herdr-app doesn't expose a reduced-motion setting, so the pulse can't be turned off.
 - Click a type in the counts row (**Saved**, **Updated**, **Prompts**, **Sessions**, **Conflicts**) to list
   only that kind; the type is highlighted. Click it again, or the **× type** chip next to **Feed**, to clear.
   The filter stays across **Project / All** and polls. The pinned conflict hides while another type is
@@ -145,7 +148,7 @@ To uninstall, remove both nodes from the layout and the line from `keys.json`, t
 ### Test
 
 ```sh
-node --test test/*.test.js
+node --test app/test/*.test.js   # from the repo root
 ```
 
 ## Specs
