@@ -5,13 +5,14 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { spaces, focused, exec, home, theme, run, window, layout, props, closeOverlay, nextCommand, checking, shared, setShared, notify, setBadge } from "herdr";
-import { loadFeed, loadDetail, sqliteArgs, explain, age } from "./feed.js";
+import { loadFeed, loadDetail, sqliteArgs, explain, age, projectSwitched } from "./feed.js";
 import { watch, WATCH_SQL } from "./watch.js";
 
 const PANEL = "engram-panel"; // the layout node the button, the key and × show and hide
 const VERSION = "v0.1.0";
 const COLOR = { observation: "#5fb0ae", session: "#6f9ee0", prompt: "#ab8ad8", conflict: "#ec7b5d" };
 const SYNC = { ok: "#82b48c", degraded: "#d9ae5f", failing: "#e0625b" };
+const CUE_MS = 900; // how long the header chip glows after the project changes
 const ATTENTION = { border: "#ec7b5d66", bg: "#ec7b5d14" };
 
 const EMPTY = {
@@ -66,6 +67,7 @@ export default class Engram extends View {
     this.all = false;
     this.type = null; // the counts-row type the feed is filtered to
     this.feed = null;
+    this.cue = false; // the header chip is glowing: the project just changed
     this.error = null;
     this.busy = false;
     this.detail = null; // the opened event
@@ -181,6 +183,10 @@ export default class Engram extends View {
       const moved = Boolean(detail && !all && this.feed && this.feed.folder !== at);
       const seen = (f, ...rest) => JSON.stringify([f, listing(f, this.type), ...rest]);
       if (!moved && seen(feed, error, record, recordError) === seen(this.feed, this.error, this.record, this.recordError)) return;
+      if (projectSwitched(this.feed, feed)) {
+        this.cue = true;
+        cx.timer.after(CUE_MS, (cx) => { this.cue = false; cx.notify(); });
+      }
       this.feed = feed;
       this.error = error;
       this.record = record;
@@ -190,12 +196,20 @@ export default class Engram extends View {
     });
   }
 
+  // The chip pulses (native loop, so no redraws) while this.cue is set; it is gone from the tree after CUE_MS.
+  chip(t, text) {
+    const cued = this.cue && !this.all;
+    return div().id("project-chip").min_w(0).truncate().px(7).rounded(6).border(1).border_color(cued ? t.accent : t.border).bg(cued ? t.selected : t.raised)
+      .text_size(12).text_color(this.all || cued ? t.foreground : t.muted)
+      .when(cued, (el) => el.loop("opacity", { from: 1, to: 0.35, period: CUE_MS / 2 })).child(text);
+  }
+
   header(t) {
     const chip = this.all ? "all projects" : this.feed?.project;
     return h_flex().px(14).pt(12).pb(8).gap(8).items_center()
       .child(svg("mods/engram/engram.svg").size(16).text_color(COLOR.observation))
       .child(div().font_semibold().text_size(14).child("engram"))
-      .when(Boolean(chip), (el) => el.child(div().min_w(0).truncate().px(7).rounded(6).border(1).border_color(t.border).bg(t.raised).text_size(12).text_color(this.all ? t.foreground : t.muted).child(chip)))
+      .when(Boolean(chip), (el) => el.child(this.chip(t, chip)))
       .child(div().flex_1())
       .child(div().text_size(12).text_color(t.muted).child(VERSION))
       .child(div().id("close").px(4).cursor_pointer().text_size(15).text_color(t.muted).hover((s) => s.text_color(t.foreground)).on_click(() => close()).child("×"));

@@ -10,12 +10,13 @@ import { join } from "node:path";
 import { fixture, HOME } from "../fixtures/app-engram.js";
 
 const element = () => {
-  const node = { kids: [], handlers: {} };
+  const node = { kids: [], handlers: {}, calls: {} };
   const proxy = new Proxy(node, {
     get(_, name) {
       if (name in node) return node[name];
       if (name === "then") return undefined;
       return (...args) => {
+        node.calls[name] = args;
         if (name === "child") node.kids.push(args[0]);
         else if (name === "children") node.kids.push(...args[0]);
         else if (name === "id") node.key = args[0];
@@ -49,7 +50,7 @@ globalThis.fake = {
       return { code: 0, stdout: execFileSync(cmd, args.map((a) => (a.endsWith("/.engram/engram.db") ? db : a)), { encoding: "utf8" }), stderr: "" };
     },
     home: () => HOME,
-    theme: () => ({}),
+    theme: () => ({ accent: "ACC", border: "BRD", selected: "SEL", raised: "RAI" }),
     run: (name, args) => calls.push({ run: name, args }),
     window: () => ({ visible }),
     layout: () => ({ type: "row", children: [{ id: "engram-panel", hidden: panelHidden, children: [{ id: "engram", content: { mod: "engram" } }] }] }),
@@ -80,7 +81,7 @@ Date.now = () => NOW;
 const { default: Engram } = await import("../app/main.js");
 
 const jobs = [];
-const cx = { notify() {}, spawn: (f) => jobs.push(f(cx)), timer: { every: (ms, f) => timers.push({ ms, f }) } };
+const cx = { notify() {}, spawn: (f) => jobs.push(f(cx)), timer: { every: (ms, f) => timers.push({ ms, f }), after: (ms, f) => timers.push({ ms, f }) } };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 test("the block shows the feed, toggles scope, polls gently and closes", async () => {
@@ -299,4 +300,35 @@ test("the focused pane's folder picks the project over the active space's", asyn
   view.refresh(cx);
   await settle();
   assert.equal(view.feed.folder, space);
+});
+
+test("switching the focused folder to another project pulses the chip once; loads and polls of the same project don't", async () => {
+  space = `${HOME}/dev/alpha`;
+  pane = null;
+  const view = new Engram();
+  view.init(null, cx);
+  await settle();
+  const chip = () => find(view.render(cx), "project-chip");
+  const cued = () => Boolean(chip().calls.loop) && chip().calls.border_color[0] === "ACC";
+  assert.equal(chip().kids[0], "alpha");
+  assert.equal(cued(), false); // first load
+  view.refresh(cx);
+  await settle();
+  assert.equal(cued(), false); // poll, same project
+
+  pane = `${HOME}/dev/beta`;
+  view.refresh(cx);
+  await settle();
+  assert.equal(chip().kids[0], "beta");
+  assert.deepEqual(chip().calls.loop, ["opacity", { from: 1, to: 0.35, period: 450 }]);
+  assert.equal(cued(), true);
+
+  view.refresh(cx);
+  await settle();
+  assert.equal(cued(), true); // a poll of the new project doesn't restart or clear it
+
+  timers.findLast((t) => t.ms === 900).f(cx); // the cue ends
+  assert.equal(cued(), false);
+  assert.equal(chip().calls.border_color[0], "BRD");
+  pane = null;
 });
