@@ -105,6 +105,12 @@ export async function resolveProject(db: string, cwd: string, home = homedir()):
   return matchProject(await query<Directory>(db, DIRECTORIES_SQL), cwd, home);
 }
 
+// The first of cwds (focused pane's folder first, then the workspace's) that belongs to an engram project; else the first.
+export async function pickCwd(db: string, cwds: string[], home = homedir()): Promise<string> {
+  const rows = await query<Directory>(db, DIRECTORIES_SQL);
+  return cwds.find((cwd) => matchProject(rows, cwd, home)) ?? cwds[0];
+}
+
 export type Activity = {
   saved: number; // observations first saved in the last hour
   live: number; // open sessions with activity in the last 30 minutes, as in the app

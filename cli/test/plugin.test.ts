@@ -74,3 +74,41 @@ test("manifest entrypoints exist", () => {
   assert.deepEqual(scripts, ["src/token.ts", "src/token.ts", "src/toggle.ts", "src/pane.ts"]);
   for (const script of scripts) assert.equal(spawnSync(process.execPath, ["--check", script], { cwd: root }).status, 0);
 });
+
+test("pane follows the focused pane's folder, falling back to the workspace's project", { timeout: 20_000 }, async (t) => {
+  const f = fixture();
+  f.session("aaaa", "app", "/w/app");
+  f.session("bbbb", "other", "/w/other");
+  f.observation({ project: "app", session: "aaaa", title: "App memory" });
+  f.observation({ project: "other", session: "bbbb", title: "Other memory" });
+  const panes = join(f.dir, "panes.json");
+  const list = (focused: string | null, own = true) => writeFileSync(panes, JSON.stringify({ result: { panes: [
+    { cwd: "/w/app", focused: focused === "/w/app" }, { cwd: "/w/other", focused: focused === "/w/other" },
+    { cwd: "/nowhere", focused: focused === "/nowhere" }, { cwd: own ? root : "/w/app", focused: focused === null },
+  ] } }));
+  list("/w/other");
+  const fake = join(f.dir, "herdr");
+  writeFileSync(fake, `#!/bin/sh\n[ "$1 $2 $3" = "pane list --workspace" ] && cat "${panes}"\n`);
+  chmodSync(fake, 0o755);
+  const child = spawn(process.execPath, ["src/pane.ts"], {
+    cwd: root, env: { ...process.env, ENGRAM_DATA_DIR: f.dir, HERDR_BIN_PATH: fake, HERDR_WORKSPACE_ID: "w1", ENGRAM_FEED_CWD: "/w/app" },
+  });
+  t.after(() => child.kill());
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  const until = (needle: string) => new Promise<void>((resolve) => {
+    const timer = setInterval(() => strip(out).includes(needle) && (clearInterval(timer), resolve()), 50);
+    t.after(() => clearInterval(timer));
+  });
+  await until("Other memory"); // the focused pane's project, not the workspace's
+  out = "";
+  list("/w/app");
+  await until("App memory");
+  out = "";
+  list("/nowhere"); // focused folder in no project: the workspace's
+  await until("App memory");
+  out = "";
+  list(null); // the feed pane itself is focused: the last folder stays
+  await new Promise((r) => setTimeout(r, 2500));
+  assert.ok(!strip(out).includes("Other memory"));
+});

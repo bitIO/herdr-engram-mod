@@ -44,7 +44,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.exit(0);
   });
 
-type Pane = { workspace_id: string; cwd?: string | null };
+type Pane = { workspace_id: string; cwd?: string | null; focused?: boolean };
 
 let failures = 0;
 let complaint = "";
@@ -62,8 +62,10 @@ for (let tick = 0; owner() === me; tick++) {
       if (++failures >= 3) break; // the server is gone
     } else {
       failures = 0;
-      // A workspace's directory is that of its first pane in an engram project. The feed pane runs in the plugin folder.
-      const panes: Pane[] = JSON.parse(listed).result.panes.filter((p: Pane) => p.cwd && p.cwd !== root);
+      // A workspace's directory is that of its focused pane if that is in an engram project, else of its first pane that is.
+      // The feed pane runs in the plugin folder.
+      const panes: Pane[] = JSON.parse(listed).result.panes.filter((p: Pane) => p.cwd && p.cwd !== root)
+        .sort((a: Pane, b: Pane) => Number(!!b.focused) - Number(!!a.focused)); // stable
       const { activity, sync } = await readStatus(dbPath(), panes.map((p) => p.cwd!));
       const done = new Set<string>(); // workspaces without a project get no report; an old token expires
       panes.forEach((p, i) => {

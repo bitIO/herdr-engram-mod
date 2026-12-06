@@ -45,7 +45,7 @@ After linking the plugin, focus another workspace (or restart the herdr server) 
 | sync degraded | `engram sync degraded: 14 behind  ● 9 saved/1h  ▸ 2 live` |
 | sync failing | `engram sync failing: 12 waiting  ● 9 saved/1h  ▸ 2 live` |
 
-Saves and conflicts are the workspace project's (the one of its first pane in an engram project); sync
+Saves and conflicts are the workspace project's (the one of its focused pane if that is in an engram project, else of its first pane in one); sync
 is engram's cloud sync, omitted if there is none. A live session has not ended and had activity in the
 last 30 minutes. The token is plain text (80 characters at most) and the sidebar truncates it to its width.
 
@@ -63,7 +63,7 @@ plugin being disabled or unlinked; tokens expire 30 s after it stops.
   first, with a project column; pending conflicts appear as ◆ lines, and `enter` on one opens the newer memory.
 - `q` closes the pane.
 
-The pane opens on the workspace's project. The feed polls every 2 s and shows the 100 most recent events (read from engram's `observations`, `user_prompts` and `sessions` tables; one entry per observation, and hard-deleted records simply disappear). The conflict card shows the newest pending relation in `memory_relations` and how many are waiting; judge them in your agent. In panes under 18 rows (or 30 columns) it shrinks to one line. The database is `~/.engram/engram.db` (or `$ENGRAM_DATA_DIR/engram.db`), always opened with `sqlite3 -readonly`.
+The pane follows the focused pane's folder (else the workspace's), so a workspace holding panes of several projects shows the one you are working in; focusing the feed pane itself keeps the last folder. The feed polls every 2 s and shows the 100 most recent events (read from engram's `observations`, `user_prompts` and `sessions` tables; one entry per observation, and hard-deleted records simply disappear). The conflict card shows the newest pending relation in `memory_relations` and how many are waiting; judge them in your agent. In panes under 18 rows (or 30 columns) it shrinks to one line. The database is `~/.engram/engram.db` (or `$ENGRAM_DATA_DIR/engram.db`), always opened with `sqlite3 -readonly`.
 
 The project is the one engram recorded sessions for in the workspace directory (or its closest parent, else a subdirectory). A directory with no engram session yet shows a notice until the first one is recorded; `a` still shows all projects.
 
