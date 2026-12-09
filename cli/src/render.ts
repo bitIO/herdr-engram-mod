@@ -1,4 +1,5 @@
 // Pure ANSI rendering of the feed, following specs/cli.html.
+import type { Agent } from "./agents.ts";
 import { RELATIONS, type Relation } from "./api.ts";
 import type { Activity, Conflict, Detail, FeedEvent, Snapshot, Sync } from "./engram.ts";
 
@@ -12,6 +13,7 @@ export type View = {
   // The open event, if any; detail is undefined while loading and null once the record is gone.
   open?: { detail: Detail | null | undefined; scroll: number; action?: Action } | null;
   notice?: { text: string; error: boolean } | null; // outcome of the last write
+  agents?: Map<string, Agent>; // engram session id → the herdr terminal that ran it
 };
 
 // Resolving a conflict: pick a relation, then confirm it.
@@ -101,9 +103,10 @@ function label(e: FeedEvent): string {
   return (clean(e.title) || "(untitled)") + (e.pinned ? " ★" : "");
 }
 
-function card(events: FeedEvent[], now: number, newest: string | undefined): Line[] {
+function card(events: FeedEvent[], now: number, newest: string | undefined, agent?: Agent): Line[] {
   const { sessionId, sessionStarted: start, sessionEnded: end, at } = events[0];
   const head: Span[] = [[" ┌ ", BLUE], [`session ${clean(shortSession(sessionId))}`, BOLD]];
+  if (agent) head.push([`  ${clean(agent.label)} · ${agent.agent}`, TEAL]);
   if (end && start) head.push([`  ended  ${age(end - start)} long`, DIM]);
   else if (end) head.push(["  ended", DIM]);
   else if (start && now - at < HOUR) head.push([`  live  ${age(now - start)}`, DIM]);
@@ -127,7 +130,7 @@ function card(events: FeedEvent[], now: number, newest: string | undefined): Lin
   return [...lines, { spans: [] }];
 }
 
-function body(events: FeedEvent[], now: number): Line[] {
+function body(events: FeedEvent[], now: number, agents?: View["agents"]): Line[] {
   const sessions = Map.groupBy(events, (e) => e.sessionId); // keeps newest-first order
   const lines: Line[] = [];
   let section = "";
@@ -136,7 +139,7 @@ function body(events: FeedEvent[], now: number): Line[] {
     const old = now - group[0].at;
     const label = old < 10 * MINUTE ? "Now" : old < HOUR ? "Last hour" : "Earlier";
     if (label !== section) lines.push({ spans: [[` ${(section = label)}`, BOLD]] });
-    lines.push(...card(group, now, newest));
+    lines.push(...card(group, now, newest, agents?.get(group[0].sessionId)));
   }
   return lines;
 }
@@ -249,7 +252,7 @@ function changeLine(d: Detail): Line[] {
 
 const isObservation = (id: string) => id.startsWith("o:") || id.startsWith("c:");
 
-function detailBody(d: Detail, now: number, width: number): Line[] {
+function detailBody(d: Detail, now: number, width: number, agent?: Agent): Line[] {
   const observation = isObservation(d.id);
   const heading = observation ? clean(d.title) || "(untitled)" : d.kind === "prompt" ? "" : `session ${clean(shortSession(d.sessionId))}`;
   const lead: Span = [` ${GLYPH[d.kind]} ${d.kind}  `, TEAL];
@@ -282,6 +285,7 @@ function detailBody(d: Detail, now: number, width: number): Line[] {
     if (d.directory) row(["dir", clean(d.directory)]);
     when(d.kind === "prompt" ? "sent" : d.kind, d.at, `${age(now - d.at)} ago`);
   }
+  if (agent) row(["agent", `${clean(agent.label)} · ${agent.agent}`]);
   lines.push({ spans: [[` ${"─".repeat(Math.max(0, width - 2))}`, DIM]] }, { spans: [] });
   const text = d.body.trimEnd() || (observation || d.kind === "prompt" ? "(empty)" : "No session summary.");
   for (const raw of text.split(/\r?\n/))
@@ -314,7 +318,7 @@ function detailLayout(view: View) {
   else if (action)
     header.push({ spans: [[` Record this conflict as ${action.relation}? It is written to engram.`, BOLD]] }, { spans: [] });
   const content = detail
-    ? detailBody(detail, now, width)
+    ? detailBody(detail, now, width, view.agents?.get(detail.sessionId))
     : [{ spans: [[detail === null ? " This record is no longer in engram." : " Reading engram…", DIM] as Span] }];
   return { header, content, room: Math.max(0, height - header.length - 1) };
 }
@@ -363,7 +367,7 @@ export function render(view: View): string[] {
       },
     );
     content = snapshot.events.length
-      ? all ? log(snapshot.events, all.older, now, width) : body(snapshot.events, now)
+      ? all ? log(snapshot.events, all.older, now, width) : body(snapshot.events, now, view.agents)
       : [{ spans: [[" No memory activity yet. It appears here as your agents work.", DIM]] }];
   } else if (snapshot) {
     content = [{ spans: [[" No engram project for this workspace yet:", DIM]] }, { spans: [[` ${clean(snapshot.cwd)}`]] }, { spans: [[" Press a for all projects.", DIM]] }];
