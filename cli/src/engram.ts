@@ -20,6 +20,7 @@ export type FeedEvent = {
   sessionId: string;
   sessionStarted: number | null;
   sessionEnded: number | null;
+  pinned: boolean; // observations only
 };
 
 export type Conflict = {
@@ -56,6 +57,8 @@ export type Detail = {
   directory: string; // sessions only
   body: string;
   previous: { version: number; content: string } | null; // the revision before this one, if engram kept it
+  pinned: boolean;
+  judgment: string | null; // observations: sync id of the newest pending conflict they are part of, to judge it
 };
 
 export const dbPath = (env: NodeJS.ProcessEnv = process.env) =>
@@ -162,7 +165,7 @@ export async function readStatus(db: string, cwds: string[], home = homedir()) {
 
 type Row = {
   total: number; project: string | null; id: string; kind: FeedEvent["kind"]; at: string; title: string | null; type: string; topic: string | null;
-  revision: number; snippet: string; session_id: string; started_at: string | null; ended_at: string | null;
+  revision: number; snippet: string; session_id: string; started_at: string | null; ended_at: string | null; pinned: number;
 };
 
 type ConflictRow = Omit<Conflict, "at" | "topic"> & {
@@ -184,19 +187,19 @@ export async function readFeed(db: string, cwd: string, limit = 100, all = false
        select case when deleted_at is not null then 'deleted' when revision_count > 1 then 'updated' else 'saved' end as kind,
          'o:' || id as id, coalesce(deleted_at, case when revision_count > 1 then updated_at else created_at end) as at,
          title, type, topic_key as topic, revision_count as revision, substr(content,1,300) as snippet, session_id, project,
-         1 as rank, id as seq
+         1 as rank, id as seq, pinned
        from observations where ${mine}
        union all
-       select 'prompt', 'p:' || id, created_at, substr(content,1,300), '', null, 0, '', session_id, project, 1, id
+       select 'prompt', 'p:' || id, created_at, substr(content,1,300), '', null, 0, '', session_id, project, 1, id, 0
        from user_prompts where ${mine}
        union all
-       select 'started', 's:' || id, started_at, directory, '', null, 0, '', id, project, 0, rowid
+       select 'started', 's:' || id, started_at, directory, '', null, 0, '', id, project, 0, rowid, 0
        from sessions where ${mine}
        union all
-       select 'ended', 'e:' || id, ended_at, substr(summary,1,300), '', null, 0, '', id, project, 2, rowid
+       select 'ended', 'e:' || id, ended_at, substr(summary,1,300), '', null, 0, '', id, project, 2, rowid, 0
        from sessions where ${mine} and ended_at is not null
      )
-     select count(*) over () as total, f.project, f.kind, f.id, f.at, f.title, f.type, f.topic, f.revision, f.snippet, f.session_id, s.started_at, s.ended_at
+     select count(*) over () as total, f.project, f.kind, f.id, f.at, f.title, f.type, f.topic, f.revision, f.snippet, f.pinned, f.session_id, s.started_at, s.ended_at
      from feed f left join sessions s on s.id = f.session_id
      order by substr(f.at,1,19) desc, f.rank desc, f.seq desc limit ${Math.trunc(limit)}`,
   );
@@ -230,6 +233,7 @@ export async function readFeed(db: string, cwd: string, limit = 100, all = false
     sessionId: r.session_id,
     sessionStarted: parseUtc(r.started_at),
     sessionEnded: parseUtc(r.ended_at),
+    pinned: !!r.pinned,
   }));
   const newest = pending[0];
   const conflict: Conflict | null = newest
@@ -244,7 +248,7 @@ export async function readFeed(db: string, cwd: string, limit = 100, all = false
   const conflicts = pending.map((c): FeedEvent => ({
     id: `c:${c.relationId}`, kind: "conflict", project: c.project ?? "", at: parseUtc(c.at) ?? 0, title: c.title ?? "",
     type: c.type ?? "", topic: c.topic ?? "", revision: 0, snippet: c.snippet ?? "", sessionId: c.sessionId,
-    sessionStarted: null, sessionEnded: null,
+    sessionStarted: null, sessionEnded: null, pinned: false,
   }));
   return {
     project,
@@ -258,27 +262,32 @@ export async function readFeed(db: string, cwd: string, limit = 100, all = false
 type DetailRow = {
   kind: FeedEvent["kind"]; at: string | null; created: string | null; recordId: string; title: string | null;
   type: string | null; topic: string | null; scope: string | null; project: string | null; revision: number;
-  sessionId: string; directory: string | null; body: string | null;
+  sessionId: string; directory: string | null; body: string | null; pinned: number; judgment: string | null;
 };
 
-const observationSql = (where: string) => `select case when deleted_at is not null then 'deleted' when revision_count > 1 then 'updated' else 'saved' end as kind,
+// judgment: sql for the sync id of the pending conflict to judge from this memory
+const observationSql = (where: string, judgment = PENDING_OF) => `select case when deleted_at is not null then 'deleted' when revision_count > 1 then 'updated' else 'saved' end as kind,
       coalesce(deleted_at, case when revision_count > 1 then updated_at else created_at end) as at, created_at as created,
       cast(id as text) as recordId, title, type, topic_key as topic, scope, project, revision_count as revision,
-      session_id as sessionId, '' as directory, content as body
+      session_id as sessionId, '' as directory, content as body, pinned, (${judgment}) as judgment
     from observations where ${where}`;
+
+const PENDING_OF = `select r.sync_id from memory_relations r where r.judgment_status = 'pending' and r.superseded_at is null
+  and (r.source_id = observations.sync_id or r.target_id = observations.sync_id) order by r.id desc limit 1`;
 
 const DETAIL_SQL: Record<string, (key: string) => string> = {
   o: (key) => observationSql(`id = ${quote(key)}`),
   // A conflict opens the newer memory of the pair.
-  c: (key) => observationSql(`deleted_at is null and sync_id = (select source_id from memory_relations where id = ${quote(key)})`),
+  c: (key) => observationSql(`deleted_at is null and sync_id = (select source_id from memory_relations where id = ${quote(key)})`,
+    `select sync_id from memory_relations where id = ${quote(key)} and judgment_status = 'pending' and superseded_at is null`),
   p: (key) => `select 'prompt' as kind, created_at as at, null as created, cast(id as text) as recordId, '' as title,
-      '' as type, '' as topic, '' as scope, project, 0 as revision, session_id as sessionId, '' as directory, content as body
+      '' as type, '' as topic, '' as scope, project, 0 as revision, session_id as sessionId, '' as directory, content as body, 0 as pinned, null as judgment
     from user_prompts where id = ${quote(key)}`,
   s: (key) => `select 'started' as kind, started_at as at, null as created, id as recordId, '' as title, '' as type,
-      '' as topic, '' as scope, project, 0 as revision, id as sessionId, directory, summary as body
+      '' as topic, '' as scope, project, 0 as revision, id as sessionId, directory, summary as body, 0 as pinned, null as judgment
     from sessions where id = ${quote(key)}`,
   e: (key) => `select 'ended' as kind, ended_at as at, null as created, id as recordId, '' as title, '' as type,
-      '' as topic, '' as scope, project, 0 as revision, id as sessionId, directory, summary as body
+      '' as topic, '' as scope, project, 0 as revision, id as sessionId, directory, summary as body, 0 as pinned, null as judgment
     from sessions where id = ${quote(key)} and ended_at is not null`,
 };
 
@@ -306,6 +315,8 @@ export async function readDetail(db: string, id: string): Promise<Detail | null>
     scope: row.scope ?? "",
     project: row.project ?? "",
     directory: row.directory ?? "",
+    pinned: !!row.pinned,
+    judgment: row.judgment ?? null,
     body: row.body ?? "",
     previous,
   };

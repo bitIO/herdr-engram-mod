@@ -1,4 +1,5 @@
 // Pure ANSI rendering of the feed, following specs/cli.html.
+import { RELATIONS, type Relation } from "./api.ts";
 import type { Activity, Conflict, Detail, FeedEvent, Snapshot, Sync } from "./engram.ts";
 
 export type View = {
@@ -9,8 +10,12 @@ export type View = {
   height: number;
   now: number;
   // The open event, if any; detail is undefined while loading and null once the record is gone.
-  open?: { detail: Detail | null | undefined; scroll: number } | null;
+  open?: { detail: Detail | null | undefined; scroll: number; action?: Action } | null;
+  notice?: { text: string; error: boolean } | null; // outcome of the last write
 };
+
+// Resolving a conflict: pick a relation, then confirm it.
+export type Action = { step: "pick"; index: number } | { step: "confirm"; relation: Relation };
 
 type Span = [text: string, style?: string];
 type Line = { spans: Span[]; right?: Span[]; id?: string };
@@ -93,7 +98,7 @@ function label(e: FeedEvent): string {
   if (e.kind === "prompt") return `"${clean(e.title)}"`;
   if (e.kind === "started") return `in ${clean(e.title.replace(/\/+$/, "").split("/").pop() ?? "") || "/"}`;
   if (e.kind === "ended") return plain(e.title) ? `"${plain(e.title)}"` : "session ended";
-  return clean(e.title) || "(untitled)";
+  return (clean(e.title) || "(untitled)") + (e.pinned ? " ★" : "");
 }
 
 function card(events: FeedEvent[], now: number, newest: string | undefined): Line[] {
@@ -297,7 +302,17 @@ function detailLayout(view: View) {
   const ref = detail ? (isObservation(detail.id) ? "observation" : detail.kind === "prompt" ? "prompt" : "session") : "";
   const number = detail && ref !== "session" ? ` #${detail.recordId}` : "";
   const rev = detail && ref === "observation" ? `  rev ${detail.revision}` : "";
-  header.push({ spans: [[" ← feed", DIM]], right: [[`${ref}${number}${rev}`, DIM]] }, { spans: [] });
+  const { action } = view.open!;
+  if (view.notice) header.push({ spans: [[` ${clean(view.notice.text)}`, view.notice.error ? CORAL : TEAL]] });
+  header.push({ spans: [[" ← feed", DIM]], right: [[`${ref}${number}${rev}${detail?.pinned ? "  ★ pinned" : ""}`, DIM]] }, { spans: [] });
+  if (action?.step === "pick")
+    header.push(
+      { spans: [[" Resolve this conflict as:", BOLD]] },
+      ...RELATIONS.map(([name, meaning], i): Line => ({ spans: [[` ${i === action.index ? "▸" : " "} ${name.padEnd(15)}`, i === action.index ? BOLD : DIM], [meaning, DIM]] })),
+      { spans: [] },
+    );
+  else if (action)
+    header.push({ spans: [[` Record this conflict as ${action.relation}? It is written to engram.`, BOLD]] }, { spans: [] });
   const content = detail
     ? detailBody(detail, now, width)
     : [{ spans: [[detail === null ? " This record is no longer in engram." : " Reading engram…", DIM] as Span] }];
@@ -321,7 +336,14 @@ function frame(header: Line[], content: Line[], top: number, room: number, foote
 export function render(view: View): string[] {
   if (view.open) {
     const { header, content, room } = detailLayout(view);
-    const footer = keys(["esc", "back"], ["↑↓", "scroll"], ["[ ]", "prev/next"], ["q", "close"]);
+    const { detail, action } = view.open;
+    const footer = action?.step === "pick"
+      ? keys(["↑↓", "choose"], ["enter", "select"], ["esc", "cancel"])
+      : action
+        ? keys(["y", "confirm"], ["esc", "cancel"])
+        : keys(["esc", "back"], ["↑↓", "scroll"], ["[ ]", "prev/next"],
+            ...(detail && isObservation(detail.id) ? [["p", detail.pinned ? "unpin" : "pin"] as [string, string]] : []),
+            ...(detail?.judgment ? [["r", "resolve"] as [string, string]] : []), ["q", "close"]);
     return frame(header, content, Math.min(view.open.scroll, maxScroll(view)), room, footer, view);
   }
   const { snapshot, error, width, height, now } = view;

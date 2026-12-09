@@ -1,6 +1,6 @@
 # herdr-engram
 
-Read-only herdr mod that shows [engram](https://github.com/Gentleman-Programming/engram) memory activity live.
+herdr mod that shows [engram](https://github.com/Gentleman-Programming/engram) memory activity live.
 
 ## CLI plugin (`cli/`)
 
@@ -61,7 +61,10 @@ plugin being disabled or unlinked; tokens expire 30 s after it stops.
   `[` `]` go to the previous / next event and `esc` goes back. Pending conflicts stay pinned on top.
 - `a` switches between the workspace's project and all projects. All projects is a one-line log, newest
   first, with a project column; pending conflicts appear as ◆ lines, and `enter` on one opens the newer memory.
+- In the detail, `p` pins or unpins the memory (★ marks pinned ones in the feed and detail). `r` appears when the memory is part of a pending conflict: pick a relation (`supersedes`, `conflicts_with`, `related`, `compatible`, `scoped`, `not_conflict`) with `↑` `↓` and `enter`, then confirm with `y` (`esc` cancels).
 - `q` closes the pane.
+
+Pin and resolve are the only writes, and they go through engram's HTTP API (`127.0.0.1:$ENGRAM_PORT`, default 7437; `Authorization: Bearer $ENGRAM_HTTP_TOKEN` when set), never the database file. If the API is unreachable (`engram serve` not running) the pane says so and changes nothing; reads stay `sqlite3 -readonly`.
 
 The pane follows the focused pane's folder (else the workspace's), so a workspace holding panes of several projects shows the one you are working in; focusing the feed pane itself keeps the last folder. The feed polls every 2 s and shows the 100 most recent events (read from engram's `observations`, `user_prompts` and `sessions` tables; one entry per observation, and hard-deleted records simply disappear). The conflict card shows the newest pending relation in `memory_relations` and how many are waiting; judge them in your agent. In panes under 18 rows (or 30 columns) it shrinks to one line. The database is `~/.engram/engram.db` (or `$ENGRAM_DATA_DIR/engram.db`), always opened with `sqlite3 -readonly`.
 
