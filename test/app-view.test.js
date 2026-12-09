@@ -40,6 +40,8 @@ let target = db; // the database the mod reads: the fixture, or an isolated engr
 const calls = [], timers = [], commands = [];
 const store = new Map(), posted = [], badges = [], closed = [];
 let blockProps = null, panelHidden = false;
+let hcFake = null; // (args) => stdout of the fake hc; null: no hc
+const files = new Map(); // fake ~/.claude/sessions
 let visible = true, space = `${HOME}/dev/alpha`, pane = null;
 globalThis.fake = {
   element,
@@ -47,8 +49,10 @@ globalThis.fake = {
     spaces: () => [{ active: true, folder: space }],
     focused: () => (pane ? { cwd: pane } : null),
     // Same arguments the mod builds, pointed at the fixture instead of ~/.engram.
+    readTextFile: async (path) => files.get(path) ?? null,
     exec: async (cmd, args) => {
       calls.push({ cmd, args });
+      if (cmd === "hc") return hcFake ? { code: 0, stdout: hcFake(args), stderr: "" } : { code: 1, stdout: "", stderr: "no hc" };
       return { code: 0, stdout: execFileSync(cmd, args.map((a) => (a.endsWith("/.engram/engram.db") ? target : a)), { encoding: "utf8" }), stderr: "" };
     },
     home: () => HOME,
@@ -82,6 +86,7 @@ const { NOW } = await import("../fixtures/app-engram.js");
 Date.now = () => NOW;
 const { default: Engram } = await import("../app/main.js");
 
+const readOnly = (c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly") || (c.cmd === "hc" && ["ls", "get"].includes(c.args[0]));
 const jobs = [];
 const cx = { notify() {}, spawn: (f) => jobs.push(f(cx)), timer: { every: (ms, f) => timers.push({ ms, f }), after: (ms, f) => timers.push({ ms, f }) } };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -112,7 +117,7 @@ test("the block shows the feed, toggles scope, polls gently and closes", async (
   await settle();
   assert.equal(calls.length, before);
 
-  assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
+  assert.ok(calls.every((c) => readOnly(c)));
   find(view.render(cx), "close").handlers.click({}, cx);
   assert.deepEqual(calls.at(-1), { run: "layout.hide", args: { id: "engram-panel" } });
 });
@@ -160,7 +165,7 @@ test("clicking a type filters and highlights it, survives scope and polls, and c
   await settle();
   assert.ok(body().includes("No prompts in the last 24 hours."));
   space = `${HOME}/dev/alpha`;
-  assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
+  assert.ok(calls.every((c) => readOnly(c)));
 });
 
 test("an unchanged poll does not redraw a filtered feed", async () => {
@@ -207,7 +212,7 @@ test("a card opens the memory behind it, with status pinned, and back returns to
   await settle();
   assert.ok(text(view.render(cx)).includes("all projects"));
   assert.ok(!text(view.render(cx)).includes("‹ Feed"));
-  assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
+  assert.ok(calls.every((c) => readOnly(c)));
 });
 
 test("announces a new conflict and sync changes once, even while hidden, and badges pending items", async () => {
@@ -239,7 +244,7 @@ test("announces a new conflict and sync changes once, even while hidden, and bad
   assert.deepEqual(closed, ["toast-2"]); // the sticky failing toast
   assert.equal(badges.at(-1), null);
   writable.close();
-  assert.ok(calls.every((c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly")));
+  assert.ok(calls.every((c) => readOnly(c)));
 });
 
 test("a fresh run never closes an overlay id persisted by an earlier one", async () => {
@@ -403,4 +408,25 @@ test("pin, unpin and resolve a conflict from the detail, through engram's API on
     target = db;
     server.stop();
   }
+});
+
+test("a session header and its detail name the herdr terminal that runs it; unknown sessions keep the plain header", async () => {
+  space = `${HOME}/dev/alpha`; pane = null; panelHidden = false; Date.now = () => NOW;
+  const from = calls.length;
+  hcFake = (args) => args[0] === "ls"
+    ? JSON.stringify({ terminals: [{ address: "t3", agent: "claude-code", state: "live", where: "Mis cosas / 3" }] })
+    : JSON.stringify({ foreground: { pid: 77 } });
+  files.set(`${HOME}/.claude/sessions/77.json`, JSON.stringify({ sessionId: "live-1" }));
+  const view = new Engram();
+  view.init(null, cx);
+  await settle();
+  const screen = view.render(cx);
+  assert.ok(text(screen).includes("Mis cosas / 3 · claude-code"));
+  assert.equal(text(screen).split("claude-code").length, 2); // only live-1, not done-1
+  view.open(find(screen, "observation:save:o1") ? { id: "x", entity: "observation", key: "o1", kind: "observation", label: "Saved", session: "live-1", time: NOW } : null, cx);
+  await settle();
+  assert.ok(text(view.render(cx)).includes("Mis cosas / 3 · claude-code"));
+  assert.ok(calls.slice(from).every(readOnly));
+  assert.ok(calls.slice(from).some((c) => c.cmd === "hc"));
+  hcFake = null;
 });

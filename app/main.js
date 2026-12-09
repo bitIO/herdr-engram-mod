@@ -4,9 +4,10 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { spaces, focused, exec, home, theme, run, window, layout, props, closeOverlay, nextCommand, checking, shared, setShared, notify, setBadge } from "herdr";
+import { spaces, focused, exec, home, theme, run, window, layout, props, closeOverlay, nextCommand, checking, shared, setShared, notify, setBadge, readTextFile } from "herdr";
 import { loadFeed, loadDetail, sqliteArgs, explain, age, projectSwitched } from "./feed.js";
 import { watch, WATCH_SQL } from "./watch.js";
+import { agentTracker, agentText } from "./agents.js";
 import { RELATIONS, setPinned, judge } from "./actions.js";
 
 const PANEL = "engram-panel"; // the layout node the button, the key and × show and hide
@@ -68,6 +69,7 @@ export default class Engram extends View {
     this.all = false;
     this.type = null; // the counts-row type the feed is filtered to
     this.feed = null;
+    this.agents = agentTracker(exec, readTextFile, home());
     this.cue = false; // the header chip is glowing: the project just changed
     this.error = null;
     this.busy = false;
@@ -184,6 +186,7 @@ export default class Engram extends View {
     cx.spawn(async (cx) => {
       let all, at, detail, feed = this.feed, error = null, record, recordError;
       try {
+        await this.agents.update(Date.now()); // before the loop: it is cheap, and a failure only drops the attribution
         // Read again if the scope or the space moved while sqlite was running.
         do {
           all = this.all;
@@ -213,8 +216,11 @@ export default class Engram extends View {
       // Every redraw repaints the whole window: only when something visible changed.
       // An event opened from one space's feed doesn't belong to another's.
       const moved = Boolean(detail && !all && this.feed && this.feed.folder !== at);
-      const seen = (f, ...rest) => JSON.stringify([f, listing(f, this.type), ...rest]);
-      if (!moved && seen(feed, error, record, recordError) === seen(this.feed, this.error, this.record, this.recordError)) return;
+      const seen = (f, agents, ...rest) => JSON.stringify([f, listing(f, this.type), agents, ...rest]);
+      const agents = this.agents.snapshot();
+      const same = seen(feed, agents, error, record, recordError) === seen(this.feed, this.agentsShown, this.error, this.record, this.recordError);
+      this.agentsShown = agents;
+      if (!moved && same) return;
       if (projectSwitched(this.feed, feed)) {
         this.cue = true;
         cx.timer.after(CUE_MS, (cx) => { this.cue = false; cx.notify(); });
@@ -321,6 +327,7 @@ export default class Engram extends View {
       .child(h_flex().px(14).pt(2).pb(6).gap(8).items_center()
         .child(s.live ? dot.bg(COLOR.session) : dot.border(1).border_color(COLOR.session))
         .child(div().font_semibold().child(s.name))
+        .when(Boolean(this.agents.get(s.id)), (el) => el.child(div().text_size(12).text_color(COLOR.session).child(agentText(this.agents.get(s.id)))))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.muted).child(s.meta))
         .when(s.live, (el) => el.child(div().text_size(12).text_color(SYNC.ok).child("live")))
         .when(this.all, (el) => el.child(div().text_size(12).child(s.project || "no project"))))
@@ -421,7 +428,7 @@ export default class Engram extends View {
         .child(div().flex_1().min_w(0).text_size(16).font_semibold().child(d.title)),
       v_flex().px(14).pb(12).gap(4).text_size(12)
         .child(row("Event", h_flex().gap(4).child(div().text_color(COLOR[e.kind]).child(e.label)).child(`${age(Date.now() - e.time)} ago`)))
-        .children(d.rows.map(([label, value]) => row(label, value))),
+        .children([...d.rows, ...(this.agents.get(e.session ?? e.key) ? [["Agent", agentText(this.agents.get(e.session ?? e.key))]] : [])].map(([label, value]) => row(label, value))),
       ...this.actions(t, d),
       text("engram-content", d.body));
     if (d.other) list.push(div().px(14).pt(10).pb(2).border_t(1).border_color(t.border).font_semibold().child(d.other.label), text("engram-other", d.other.body));
