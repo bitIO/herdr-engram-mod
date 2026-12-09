@@ -2,9 +2,13 @@
 
 herdr mod that shows [engram](https://github.com/Gentleman-Programming/engram) memory activity live. It reads engram's database read-only; pin and resolve actions (CLI and app) write only through engram's HTTP API.
 
+![engram in herdr: CLI pane, app panel, filter by type and conflict resolution](docs/screenshots/composite.png)
+
 ## CLI plugin (`cli/`)
 
 A sidebar token and a pane with a live feed of memory activity for the active workspace's project, grouped by session: observation changes (● saved, ◐ updated, ○ deleted), saved prompts (›) and sessions (▸ started, ▪ ended). Conflicts waiting for judgment are pinned above the feed (◆).
+
+<img src="docs/screenshots/cli-pane.png" alt="engram feed pane in the herdr CLI" width="520">
 
 Requires herdr >= 0.9, Node >= 24, `sqlite3` on `PATH` and engram 3.7.x. No build step, no dependencies.
 
@@ -38,6 +42,8 @@ description = "toggle engram feed"
 Or run it once with `herdr plugin action invoke herdr-engram.toggle`. Remove with `herdr plugin unlink herdr-engram`.
 
 ### Sidebar token
+
+<img src="docs/screenshots/cli-token.png" alt="$engram token in the herdr sidebar" width="240">
 
 The plugin reports a `$engram` token on every workspace that has an engram project. Add a row for it
 in `~/.config/herdr/config.toml` and run `herdr server reload-config`:
@@ -101,11 +107,15 @@ sync health.
 
 Requires herdr-app, engram 3.7.x (`~/.engram/engram.db`) and `sqlite3` on the `PATH`.
 
+<img src="docs/screenshots/app-panel.png" alt="engram panel in herdr-app" width="300"> <img src="docs/screenshots/app-filter.png" alt="Feed filtered by conflicts" width="300">
+
 ### Agent attribution
 
 A session header (and the event detail's Agent row) names the herdr terminal that runs that Claude Code session: the terminal's name if set, else its `where` (e.g. `Mis cosas / 3`), plus `claude-code`. It maps engram's session id through `hc ls` / `hc get` (read-only, `hc` on the `PATH`) and `~/.claude/sessions/<pid>.json`, on the feed's poll. A session that ended or was `/clear`-ed keeps its last known terminal for the day; other agents and unknown sessions keep the plain header.
 
 ### Pin and resolve
+
+<img src="docs/screenshots/app-resolve.png" alt="Resolving a pending conflict" width="300">
 
 Open an event: a memory has **Pin** / **Unpin** (no confirmation; pinned memories show `pinned` in the feed and a Pinned row in the detail). A pending conflict has **Resolve…**: pick a relation (`supersedes`, `conflicts_with`, `related`, `compatible`, `scoped`, `not_conflict`), then confirm; the conflict leaves the pending list on the next read. These are the only writes, and they go through engram's HTTP API (`127.0.0.1:7437`, or `ENGRAM_PORT`; `Authorization: Bearer $ENGRAM_HTTP_TOKEN` when set) using `curl`, which must be on the `PATH`. If the API is unreachable the panel says so and nothing changes.
 
