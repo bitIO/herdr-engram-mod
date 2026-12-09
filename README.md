@@ -17,7 +17,7 @@ herdr plugin install bitIO/herdr-engram-mod/cli
 herdr plugin update   # later, to pick up new releases
 ```
 
-Pin a release with `--ref v0.1.0`. The herdr-app mod below is shared separately, at herdr.dev/mods.
+Pin a release with `--ref v0.1.1`. The herdr-app mod below is shared separately, at herdr.dev/mods.
 
 From a local clone (development):
 
@@ -91,9 +91,9 @@ cd cli && node --test
 
 ### Release
 
-The marketplace lists public repos with the GitHub topic `herdr-plugin` whose default branch has a parseable `cli/herdr-plugin.toml`. To publish: add the topics once (`gh repo edit --add-topic herdr-plugin --add-topic herdr-mod`; `herdr-mod` lists the app mod, which needs `app/RECIPE.md` and `app/preview.png`); to release, bump `version` in `cli/herdr-plugin.toml` and `VERSION` in `app/main.js`, merge to `main`, then `git tag v<version> && git push origin v<version>` and create a GitHub release for it. The index refreshes every 30 minutes (current release: `v0.1.0`).
+The marketplace lists public repos with the GitHub topic `herdr-plugin` whose default branch has a parseable `cli/herdr-plugin.toml`. To publish: add the topics once (`gh repo edit --add-topic herdr-plugin --add-topic herdr-mod`; `herdr-mod` lists the app mod, which needs `app/RECIPE.md` and `app/preview.png`); to release, bump `version` in `cli/herdr-plugin.toml` and `VERSION` in `app/mods/engram/main.js`, merge to `main`, then `git tag v<version> && git push origin v<version>` and create a GitHub release for it. The index refreshes every 30 minutes (current release: `v0.1.1`).
 
-## herdr-app mod (`app/`)
+## herdr-app mod (`app/mods/engram/`)
 
 A tab-bar button that shows or hides a panel with the live feed of the last 24 hours: saved, updated
 and deleted memories, prompts, sessions and conflicts waiting for judgment, grouped by session, plus
@@ -109,14 +109,14 @@ A session header (and the event detail's Agent row) names the herdr terminal tha
 
 Open an event: a memory has **Pin** / **Unpin** (no confirmation; pinned memories show `pinned` in the feed and a Pinned row in the detail). A pending conflict has **Resolve…**: pick a relation (`supersedes`, `conflicts_with`, `related`, `compatible`, `scoped`, `not_conflict`), then confirm; the conflict leaves the pending list on the next read. These are the only writes, and they go through engram's HTTP API (`127.0.0.1:7437`, or `ENGRAM_PORT`; `Authorization: Bearer $ENGRAM_HTTP_TOKEN` when set) using `curl`, which must be on the `PATH`. If the API is unreachable the panel says so and nothing changes.
 
-From herdr.dev/mods: ask your herdr-app agent to add `herdr.dev/mods/bitIO/herdr-engram-mod` (or this repo's `app` folder; its [`RECIPE.md`](app/RECIPE.md) describes the mod). It must end up as `~/.config/herdr-app/mods/engram`: the mod loads its icon from `mods/engram/engram.svg` and the layout nodes name it `engram`, so an installer that copies the folder as `app` has to rename it. The layout nodes and key below are still needed.
+From herdr.dev/mods: ask your herdr-app agent to add `herdr.dev/mods/bitIO/herdr-engram-mod` (or this repo's `app` folder, laid out like the herdr-app home; its [`RECIPE.md`](app/RECIPE.md) describes the mod). It installs as `~/.config/herdr-app/mods/engram`. The layout nodes and key below are still needed.
 
 Install from the repo root (copy, because herdr-app writes its own type files into mod folders):
 
 ```sh
-herdr-app check "$PWD/app"
+herdr-app check "$PWD/app/mods/engram"
 mkdir -p ~/.config/herdr-app/mods/engram
-cp -R app/. ~/.config/herdr-app/mods/engram/
+cp -R app/mods/engram/. ~/.config/herdr-app/mods/engram/
 ```
 
 The folder must be named `engram`. The mod doesn't dock itself: add two nodes to your layout

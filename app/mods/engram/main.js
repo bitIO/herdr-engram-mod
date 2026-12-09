@@ -11,7 +11,7 @@ import { agentTracker, agentText } from "./agents.js";
 import { RELATIONS, setPinned, judge } from "./actions.js";
 
 const PANEL = "engram-panel"; // the layout node the button, the key and × show and hide
-const VERSION = "v0.1.0";
+const VERSION = "v0.1.1";
 const COLOR = { observation: "#5fb0ae", session: "#6f9ee0", prompt: "#ab8ad8", conflict: "#ec7b5d" };
 const SYNC = { ok: "#82b48c", degraded: "#d9ae5f", failing: "#e0625b" };
 const CUE_MS = 900; // how long the header chip glows after the project changes

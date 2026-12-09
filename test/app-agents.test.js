@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { agentTracker, agentText } from "../app/agents.js";
+import { agentTracker, agentText } from "../app/mods/engram/agents.js";
 
 const home = mkdtempSync(join(tmpdir(), "engram-agents-"));
 mkdirSync(join(home, ".claude/sessions"), { recursive: true });

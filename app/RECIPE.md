@@ -4,7 +4,7 @@ A herdr-app mod that shows what your agents remember, live: a side panel with th
 
 ![engram](preview.png)
 
-**Install name:** the folder must end up as `~/.config/herdr-app/mods/engram`. The mod loads its icon from `mods/engram/engram.svg` and the layout nodes and toasts refer to the mod as `engram`. Copy the contents of this folder (without `RECIPE.md` and `preview.png`) into `mods/engram/`; a folder with another name breaks the icon and the layout nodes.
+**Install name:** the folder must end up as `~/.config/herdr-app/mods/engram`. The mod loads its icon from `mods/engram/engram.svg` and the layout nodes and toasts refer to the mod as `engram`. This folder is laid out like the herdr-app home: copy `mods/engram/` as is into `~/.config/herdr-app/mods/`, and merge `keys.json` into the person's. A folder with another name breaks the icon and the layout nodes.
 
 ## What you see
 
@@ -12,7 +12,7 @@ Two blocks, both the same mod (`props.role` picks which):
 
 - **Toggle button** in the tab bar row, after the tabs: 96px wide, the full row height, a 26px-high rounded button (radius 6) with the 16px `engram.svg` in `#5fb0ae` and the word "engram" at 12px. It is highlighted (`selected` background, `foreground` text) while the panel is shown, otherwise `chrome` background and `muted` text.
 - **Panel**, a 380px column (min 320, max 720) at the right end of the row that holds the panes, background `chrome`, text 13px. Top to bottom:
-  1. **Header**: the 16px icon, "engram" (14px semibold), a chip with the project name (12px, `raised` background, 1px `border`, radius 6; "all projects" when scoped to all), then the version `v0.1.0` (12px, muted) and a `×`.
+  1. **Header**: the 16px icon, "engram" (14px semibold), a chip with the project name (12px, `raised` background, 1px `border`, radius 6; "all projects" when scoped to all), then the version `v0.1.1` (12px, muted) and a `×`.
   2. **Tabs row** (bottom border): "Feed" (semibold), a `× <type>` chip in `accent` while a type filter is on, and at the right a two-segment **Project | All** control (the active one on `raised`).
   3. A **conflict card** when conflicts wait for judgment: `#ec7b5d` border at 40% and background at 8%, radius 8: "◆ N conflicts waiting for judgment", the newest conflict's titles (`new` / `old`), its relation (`#ec7b5d`), confidence (2 decimals) and topic.
   4. A **counts row** (rounded 8, 1px border): five equal cells, Saved, Updated, Prompts, Sessions, Conflicts, each a 15px number over an 11.5px label. Conflicts turn `#ec7b5d` when above 0; the selected type is `accent`.

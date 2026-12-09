@@ -35,5 +35,5 @@ test("app mod ships a recipe in AGENTS.md's order, a preview, and its install na
   assert.ok(recipe.includes("mods/engram"));
   for (const word of ["sqlite3 -readonly", "curl", "hc ls", "~/.engram/engram.db", "~/.claude/sessions", "engram-toggle", "engram-panel", "cmd-alt-e"]) assert.ok(recipe.includes(word), word);
   assert.ok(readFileSync(join(app, "preview.png")).subarray(1, 4).toString() === "PNG");
-  assert.ok(recipe.includes(JSON.stringify(readFileSync(join(app, "main.js"), "utf8").match(/VERSION = "(v[\d.]+)"/)[1]).slice(1, -1)));
+  assert.ok(recipe.includes(JSON.stringify(readFileSync(join(app, "mods", "engram", "main.js"), "utf8").match(/VERSION = "(v[\d.]+)"/)[1]).slice(1, -1)));
 });
