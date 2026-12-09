@@ -45,16 +45,16 @@ export function feedSql(project, now) {
   const only = (column) => (project === null ? "" : ` and ${column} = ${quote(project)}`);
   const since = quote(stamp(now - DAY));
   const observation = (op, at, where) => `select 'observation' as entity, sync_id as key, '${op}' as op, project, ${at} as at, session_id as session, type,
-      substr(title, 1, 200) as title, substr(content, 1, 200) as content, topic_key as topic, scope, ${op === "save" ? 1 : "revision_count"} as revision, null as summary, null as directory
+      substr(title, 1, 200) as title, substr(content, 1, 200) as content, topic_key as topic, scope, ${op === "save" ? 1 : "revision_count"} as revision, null as summary, null as directory, pinned
     from observations where ${at} >= ${since} and ${where}${only("project")}`;
-  const session = (op, at) => `select 'session', id, '${op}', project, ${at}, id, null, null, null, null, null, null, substr(summary, 1, 200), directory
+  const session = (op, at) => `select 'session', id, '${op}', project, ${at}, id, null, null, null, null, null, null, substr(summary, 1, 200), directory, null
     from sessions where ${at} >= ${since}${only("project")}`;
   return `with events as materialized (
   select * from (
     ${observation("save", "created_at", "deleted_at is null")}
     union all ${observation("update", "updated_at", "deleted_at is null and revision_count > 1")}
     union all ${observation("delete", "deleted_at", "1")}
-    union all select 'prompt', sync_id, 'save', project, created_at, session_id, null, null, substr(content, 1, 200), null, null, null, null, null
+    union all select 'prompt', sync_id, 'save', project, created_at, session_id, null, null, substr(content, 1, 200), null, null, null, null, null, null
       from user_prompts where created_at >= ${since}${only("project")}
     union all ${session("start", "started_at")}
     union all ${session("end", "ended_at")}
@@ -70,7 +70,7 @@ export function feedSql(project, now) {
 )
 select json_object(
   'events', (select json_group_array(json_object('entity', entity, 'key', key, 'op', op, 'project', project, 'at', at, 'session', session,
-    'type', type, 'title', title, 'content', content, 'topic', topic, 'scope', scope, 'revision', revision, 'summary', summary, 'directory', directory)) from events),
+    'type', type, 'title', title, 'content', content, 'topic', topic, 'scope', scope, 'revision', revision, 'summary', summary, 'directory', directory, 'pinned', pinned)) from events),
   'conflicts', (select json_group_array(json_object('key', key, 'relation', relation, 'confidence', confidence, 'at', at, 'title', title, 'old', old,
     'topic', topic, 'project', project, 'session', session)) from conflicts),
   'sessions', (select json_group_array(json_object('id', id, 'started', started_at, 'ended', ended_at)) from sessions
@@ -101,7 +101,7 @@ function describe(e) {
       : { kind: "session", label: "Started", title: base(e.directory) ? `in ${base(e.directory)}` : "Session started" };
   }
   const label = { save: "Saved", update: "Updated", delete: "Deleted" }[e.op];
-  const meta = e.op === "delete" ? [] : [e.type, e.topic, e.scope === "personal" ? "personal" : e.revision ? `rev ${e.revision}` : null].filter(Boolean);
+  const meta = e.op === "delete" ? [] : [e.type, e.topic, e.scope === "personal" ? "personal" : e.revision ? `rev ${e.revision}` : null, e.pinned ? "pinned" : null].filter(Boolean);
   return { kind: "observation", label, title: line(e.title) || "(untitled)", meta, snippet: label === "Saved" ? line(e.content) : "" };
 }
 
@@ -178,7 +178,7 @@ export function explain(message, db) {
 }
 
 const observationJson = (alias) => `json_object('id', ${alias}.id, 'title', ${alias}.title, 'content', ${alias}.content, 'type', ${alias}.type, 'topic', ${alias}.topic_key,
-  'project', ${alias}.project, 'scope', ${alias}.scope, 'created', ${alias}.created_at, 'updated', ${alias}.updated_at, 'deleted', ${alias}.deleted_at, 'revision', ${alias}.revision_count)`;
+  'project', ${alias}.project, 'scope', ${alias}.scope, 'created', ${alias}.created_at, 'updated', ${alias}.updated_at, 'deleted', ${alias}.deleted_at, 'revision', ${alias}.revision_count, 'pinned', ${alias}.pinned)`;
 
 /** The full record behind one feed event, as one JSON object; no output if it is gone. */
 export function detailSql(entity, key) {
@@ -221,14 +221,15 @@ export function buildDetail(entity, r, before = null) {
   }
   if (entity === "conflict") {
     const side = (o) => `${markdown(o.content)}${o.deleted ? "\n\n_Deleted._" : ""}`;
-    return { ref: `Observation #${r.new.id}`, title: line(r.new.title) || "(untitled)", body: side(r.new),
+    return { ref: `Observation #${r.new.id}`, title: line(r.new.title) || "(untitled)", body: side(r.new), pending: r.status === "pending",
       other: { label: `Old: #${r.old.id} ${line(r.old.title)}`, body: side(r.old) },
       rows: rows([["Relation", r.relation === "pending" ? "possible conflict" : r.relation], ["Confidence", typeof r.confidence === "number" ? r.confidence.toFixed(2) : null],
         ["Reason", line(r.reason)], ["Judgment", r.status], ["Topic", r.new.topic], ["Project", project(r.new)], ["Found", utc(r.created)]]) };
   }
   const change = r.revision > 1 ? changed(r, before) : null;
   return { ref: `Observation #${r.id}`, title: line(r.title) || "(untitled)", body: markdown(r.content),
-    rows: rows([["Type", r.type], ["Topic", r.topic], ["Project", project(r)], ["Saved", utc(r.updated)], ["Created", utc(r.created)], ["Deleted", utc(r.deleted)], ["Revision", String(r.revision)]]),
+    id: r.id, pinned: Boolean(r.pinned), deleted: Boolean(r.deleted),
+    rows: rows([["Type", r.type], ["Pinned", r.pinned ? "yes" : null], ["Topic", r.topic], ["Project", project(r)], ["Saved", utc(r.updated)], ["Created", utc(r.created)], ["Deleted", utc(r.deleted)], ["Revision", String(r.revision)]]),
     revision: change && { label: `Rev ${r.revision - 1} → ${r.revision}`, text: change } };
 }
 

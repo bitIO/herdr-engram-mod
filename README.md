@@ -1,6 +1,6 @@
 # herdr-engram
 
-Read-only herdr mod that shows [engram](https://github.com/Gentleman-Programming/engram) memory activity live.
+herdr mod that shows [engram](https://github.com/Gentleman-Programming/engram) memory activity live. It reads engram's database read-only; the app's pin and resolve actions write only through engram's HTTP API.
 
 ## CLI plugin (`cli/`)
 
@@ -80,6 +80,10 @@ and deleted memories, prompts, sessions and conflicts waiting for judgment, grou
 sync health.
 
 Requires herdr-app, engram 3.7.x (`~/.engram/engram.db`) and `sqlite3` on the `PATH`.
+
+### Pin and resolve
+
+Open an event: a memory has **Pin** / **Unpin** (no confirmation; pinned memories show `pinned` in the feed and a Pinned row in the detail). A pending conflict has **Resolve…**: pick a relation (`supersedes`, `conflicts_with`, `related`, `compatible`, `scoped`, `not_conflict`), then confirm; the conflict leaves the pending list on the next read. These are the only writes, and they go through engram's HTTP API (`127.0.0.1:7437`, or `ENGRAM_PORT`; `Authorization: Bearer $ENGRAM_HTTP_TOKEN` when set) using `curl`, which must be on the `PATH`. If the API is unreachable the panel says so and nothing changes.
 
 Install from the repo root (copy, because herdr-app writes its own type files into mod folders):
 

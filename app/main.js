@@ -7,6 +7,7 @@ import { v_flex, h_flex, TextView } from "gpui-base";
 import { spaces, focused, exec, home, theme, run, window, layout, props, closeOverlay, nextCommand, checking, shared, setShared, notify, setBadge } from "herdr";
 import { loadFeed, loadDetail, sqliteArgs, explain, age, projectSwitched } from "./feed.js";
 import { watch, WATCH_SQL } from "./watch.js";
+import { RELATIONS, setPinned, judge } from "./actions.js";
 
 const PANEL = "engram-panel"; // the layout node the button, the key and × show and hide
 const VERSION = "v0.1.0";
@@ -73,6 +74,10 @@ export default class Engram extends View {
     this.detail = null; // the opened event
     this.record = undefined; // its memory: undefined while reading, null when gone
     this.recordError = null;
+    this.resolving = false; // the relation picker is open
+    this.choice = null; // the relation waiting for confirmation
+    this.working = false; // a write is in flight
+    this.actionError = null;
     this.watching = false;
     this.badge = undefined; // unset: the app forgets the badge when it quits
     this.sticky = null; // the failing toast this copy posted; never persisted, overlay ids don't outlive the app
@@ -142,9 +147,36 @@ export default class Engram extends View {
     this.detail = event;
     this.record = undefined;
     this.recordError = null;
+    this.resolving = false;
+    this.choice = null;
+    this.actionError = null;
     cx.notify();
     if (event) this.refresh(cx);
   }
+
+  /** Runs one write against engram's API; the next read shows the result. A failure changes nothing. */
+  act(write, cx) {
+    if (this.working) return;
+    this.working = true;
+    this.actionError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await write();
+        this.resolving = false;
+        this.choice = null;
+      } catch (e) {
+        this.actionError = String(e?.message ?? e);
+      }
+      this.working = false;
+      cx.notify();
+      this.refresh(cx);
+    });
+  }
+
+  pin(on, cx) { this.act(() => setPinned(exec, this.record.id, on), cx); }
+
+  resolve(cx) { this.act(() => judge(exec, this.detail.key, this.choice), cx); }
 
   refresh(cx) {
     if (this.busy) return;
@@ -334,6 +366,38 @@ export default class Engram extends View {
         .child(`${n} ${n === 1 ? "conflict" : "conflicts"} waiting for judgment`)));
   }
 
+  button(t, id, label, onClick, { primary = false, off = false } = {}) {
+    return div().id(id).px(8).py(2).rounded(6).border(1).border_color(primary ? t.accent : t.border).text_size(12).text_color(primary ? t.accent : t.foreground)
+      .when(off, (el) => el.opacity(0.5)).role("button").accessibility_label(label)
+      .when(!off, (el) => el.cursor_pointer().hover((s) => s.bg(t.raised)).on_click((_e, cx) => onClick(cx))).child(label);
+  }
+
+  /** Pin or unpin a memory, resolve a pending conflict (pick a relation, then confirm). */
+  actions(t, d) {
+    const out = [];
+    const busy = this.working;
+    if (d.id !== undefined && !d.deleted) {
+      out.push(this.button(t, "pin", d.pinned ? "Unpin" : "Pin", (cx) => this.pin(!d.pinned, cx), { off: busy }));
+    }
+    if (d.pending) {
+      if (this.choice) {
+        out.push(div().text_size(12).child(`Mark this conflict as ${this.choice}? engram records the verdict.`),
+          this.button(t, "confirm", `Confirm ${this.choice}`, (cx) => this.resolve(cx), { primary: true, off: busy }),
+          this.button(t, "cancel", "Cancel", (cx) => { this.choice = null; cx.notify(); }, { off: busy }));
+      } else if (this.resolving) {
+        out.push(...RELATIONS.map(([r, why]) => this.button(t, `relation-${r}`, r, (cx) => { this.choice = r; cx.notify(); })
+          .accessibility_label(`${r}: ${why}`)),
+        this.button(t, "cancel", "Cancel", (cx) => { this.resolving = false; cx.notify(); }));
+      } else {
+        out.push(this.button(t, "resolve", "Resolve…", (cx) => { this.resolving = true; cx.notify(); }, { primary: true }));
+      }
+    }
+    if (!out.length) return [];
+    return [h_flex().px(14).pb(10).gap(6).flex_wrap().items_center().children(out),
+      ...(this.resolving && !this.choice ? [div().px(14).pb(8).text_size(12).text_color(t.muted).child(RELATIONS.map(([r, why]) => `${r}: ${why}`).join(" · "))] : []),
+      ...(this.actionError ? [div().px(14).pb(8).text_size(12).text_color(COLOR.conflict).child(this.actionError)] : [])];
+  }
+
   opened(t) {
     const e = this.detail, d = this.record;
     const back = h_flex().mt(10).px(14).py(8).gap(8).border_t(1).border_color(t.border).text_size(12).text_color(t.muted)
@@ -358,6 +422,7 @@ export default class Engram extends View {
       v_flex().px(14).pb(12).gap(4).text_size(12)
         .child(row("Event", h_flex().gap(4).child(div().text_color(COLOR[e.kind]).child(e.label)).child(`${age(Date.now() - e.time)} ago`)))
         .children(d.rows.map(([label, value]) => row(label, value))),
+      ...this.actions(t, d),
       text("engram-content", d.body));
     if (d.other) list.push(div().px(14).pt(10).pb(2).border_t(1).border_color(t.border).font_semibold().child(d.other.label), text("engram-other", d.other.body));
     if (d.revision) list.push(h_flex().mx(14).mb(14).px(10).py(8).gap(8).items_start().rounded(6).border(1).border_color(t.border).text_size(12)
