@@ -84,7 +84,7 @@ registerHooks({
 // The fixture is dated: pin the clock to it.
 const { NOW } = await import("../fixtures/app-engram.js");
 Date.now = () => NOW;
-const { default: Engram } = await import("../app/main.js");
+const { default: Engram } = await import("../app/mods/engram/main.js");
 
 const readOnly = (c) => c.run || (c.cmd === "sqlite3" && c.args[0] === "-readonly") || (c.cmd === "hc" && ["ls", "get"].includes(c.args[0]));
 const jobs = [];
@@ -289,7 +289,7 @@ test("in a dialog, × closes the dialog and leaves the panel alone", async () =>
 });
 
 test("the mod never docks itself, and ships a show / hide command and key", () => {
-  const json = (file) => JSON.parse(readFileSync(new URL(`../app/${file}`, import.meta.url), "utf8"));
+  const json = (file) => JSON.parse(readFileSync(new URL(`../app/${file === "keys.json" ? file : `mods/engram/${file}`}`, import.meta.url), "utf8"));
   assert.equal(json("mod.json").place, "none");
   assert.deepEqual(json("mod.json").palette.map((p) => p.command), ["layout.toggle", "engram.toggle", "mod.open"]);
   assert.deepEqual(json("mod.json").palette[0].args, { id: "engram-panel" });

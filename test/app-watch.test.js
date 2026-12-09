@@ -5,8 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, NOW } from "../fixtures/app-engram.js";
-import { sqliteArgs } from "../app/feed.js";
-import { watch, WATCH_SQL } from "../app/watch.js";
+import { sqliteArgs } from "../app/mods/engram/feed.js";
+import { watch, WATCH_SQL } from "../app/mods/engram/watch.js";
 
 const conflict = (key, extra = {}) => ({ key, relation: "pending", confidence: 0.82, at: "2026-12-04 11:59:00", title: "New", old: "Old", project: "alpha", ...extra });
 const raw = (lifecycle, { conflicts = [], failures = 0, waiting = 0, error = null } = {}) => ({ conflicts, sync: { lifecycle, failures, waiting, error } });

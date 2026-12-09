@@ -1,6 +1,6 @@
 id = "herdr-engram"
 name = "Engram"
-version = "0.1.0"
+version = "0.1.1"
 min_herdr_version = "0.9.0"
 description = "Live, read-only feed of engram memory activity"
 platforms = ["linux", "macos"]

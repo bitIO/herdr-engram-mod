@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { projectSwitched } from "../app/feed.js";
+import { projectSwitched } from "../app/mods/engram/feed.js";
 
 const feed = (project, all = false) => ({ project, all });
 

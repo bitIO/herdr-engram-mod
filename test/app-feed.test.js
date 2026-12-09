@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, NOW, HOME } from "../fixtures/app-engram.js";
-import { loadFeed, loadDetail, buildModel, resolveProject, sqliteArgs, feedSql, explain, parseTime, age, markdown } from "../app/feed.js";
+import { loadFeed, loadDetail, buildModel, resolveProject, sqliteArgs, feedSql, explain, parseTime, age, markdown } from "../app/mods/engram/feed.js";
 
 const dir = mkdtempSync(join(tmpdir(), "engram-app-"));
 const db = fixture(dir);
