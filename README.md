@@ -10,6 +10,17 @@ Requires herdr >= 0.9, Node >= 24, `sqlite3` on `PATH` and engram 3.7.x. No buil
 
 ### Install
 
+From the herdr marketplace (listed at [herdr.dev/plugins](https://herdr.dev/plugins/) as **Engram**), or straight from GitHub:
+
+```sh
+herdr plugin install bitIO/herdr-engram-mod/cli
+herdr plugin update   # later, to pick up new releases
+```
+
+Pin a release with `--ref v0.1.0`. The herdr-app mod below is shared separately, at herdr.dev/mods.
+
+From a local clone (development):
+
 ```sh
 herdr plugin link "$PWD/cli"
 ```
@@ -78,6 +89,10 @@ The project is the one engram recorded sessions for in the workspace directory (
 cd cli && node --test
 ```
 
+### Release
+
+The marketplace lists public repos with the GitHub topic `herdr-plugin` whose default branch has a parseable `cli/herdr-plugin.toml`. To publish: add the topics once (`gh repo edit --add-topic herdr-plugin --add-topic herdr-mod`; `herdr-mod` lists the app mod, which needs `app/RECIPE.md` and `app/preview.png`); to release, bump `version` in `cli/herdr-plugin.toml` and `VERSION` in `app/main.js`, merge to `main`, then `git tag v<version> && git push origin v<version>` and create a GitHub release for it. The index refreshes every 30 minutes (current release: `v0.1.0`).
+
 ## herdr-app mod (`app/`)
 
 A tab-bar button that shows or hides a panel with the live feed of the last 24 hours: saved, updated
@@ -93,6 +108,8 @@ A session header (and the event detail's Agent row) names the herdr terminal tha
 ### Pin and resolve
 
 Open an event: a memory has **Pin** / **Unpin** (no confirmation; pinned memories show `pinned` in the feed and a Pinned row in the detail). A pending conflict has **Resolve…**: pick a relation (`supersedes`, `conflicts_with`, `related`, `compatible`, `scoped`, `not_conflict`), then confirm; the conflict leaves the pending list on the next read. These are the only writes, and they go through engram's HTTP API (`127.0.0.1:7437`, or `ENGRAM_PORT`; `Authorization: Bearer $ENGRAM_HTTP_TOKEN` when set) using `curl`, which must be on the `PATH`. If the API is unreachable the panel says so and nothing changes.
+
+From herdr.dev/mods: ask your herdr-app agent to add `herdr.dev/mods/bitIO/herdr-engram-mod` (or this repo's `app` folder; its [`RECIPE.md`](app/RECIPE.md) describes the mod). It must end up as `~/.config/herdr-app/mods/engram`: the mod loads its icon from `mods/engram/engram.svg` and the layout nodes name it `engram`, so an installer that copies the folder as `app` has to rename it. The layout nodes and key below are still needed.
 
 Install from the repo root (copy, because herdr-app writes its own type files into mod folders):
 
