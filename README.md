@@ -84,6 +84,10 @@ sync health.
 
 Requires herdr-app, engram 3.7.x (`~/.engram/engram.db`) and `sqlite3` on the `PATH`.
 
+### Agent attribution
+
+A session header (and the event detail's Agent row) names the herdr terminal that runs that Claude Code session: the terminal's name if set, else its `where` (e.g. `Mis cosas / 3`), plus `claude-code`. It maps engram's session id through `hc ls` / `hc get` (read-only, `hc` on the `PATH`) and `~/.claude/sessions/<pid>.json`, on the feed's poll. A session that ended or was `/clear`-ed keeps its last known terminal for the day; other agents and unknown sessions keep the plain header.
+
 ### Pin and resolve
 
 Open an event: a memory has **Pin** / **Unpin** (no confirmation; pinned memories show `pinned` in the feed and a Pinned row in the detail). A pending conflict has **Resolve…**: pick a relation (`supersedes`, `conflicts_with`, `related`, `compatible`, `scoped`, `not_conflict`), then confirm; the conflict leaves the pending list on the next read. These are the only writes, and they go through engram's HTTP API (`127.0.0.1:7437`, or `ENGRAM_PORT`; `Authorization: Bearer $ENGRAM_HTTP_TOKEN` when set) using `curl`, which must be on the `PATH`. If the API is unreachable the panel says so and nothing changes.

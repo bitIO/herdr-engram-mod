@@ -154,7 +154,7 @@ export function buildModel(raw, now, all, type = null) {
     const cards = matched.filter((i) => i.kind === "conflict" || room-- > 0);
     // Sessions lists every session the count includes, even one that neither started nor ended today.
     const listed = !type || cards.length > 0 || (type === "Sessions" && Boolean(session) && items.some((i) => i.kind !== "conflict"));
-    return { key, name: sessionName(session), meta, live, project, latest, bucket, listed, events: cards, more: matched.length - cards.length };
+    return { key, id: session, name: sessionName(session), meta, live, project, latest, bucket, listed, events: cards, more: matched.length - cards.length };
   }).sort((a, b) => b.latest - a.latest);
   const listed = sessions.filter((s) => s.listed);
 
