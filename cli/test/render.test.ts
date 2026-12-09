@@ -7,7 +7,7 @@ import { displayOrder, maxScroll, render, textWidth, type View } from "../src/re
 const now = Date.UTC(2026, 11, 4, 15);
 const event = (id: number | string, over: Partial<FeedEvent> = {}): FeedEvent => ({
   id: String(id), kind: "saved", project: "herdr-engram", at: now - 18_000, title: `Title ${id}`, type: "decision", topic: "arch/live-feed",
-  revision: 1, snippet: "snippet text", sessionId: "4f2a9999", sessionStarted: now - 360_000, sessionEnded: null, ...over,
+  revision: 1, snippet: "snippet text", sessionId: "4f2a9999", sessionStarted: now - 360_000, sessionEnded: null, pinned: false, ...over,
 });
 const events = [
   event(4),
@@ -120,6 +120,7 @@ const detail: Detail = {
   project: "herdr-engram", revision: 3, sessionId: "4f2a9999", directory: "",
   body: "The pane polls engram.db.\n\n  - indented item\nadded a 250 ms timeout",
   previous: { version: 2, content: "The pane polls engram.db.\n\n  - indented item" },
+  pinned: false, judgment: null,
 };
 const opened = (over: Partial<View> = {}, d: Detail | null | undefined = detail, scroll = 0) =>
   view({ snapshot: { project: "herdr-engram", savedToday: 1, events, conflict }, open: { detail: d, scroll }, ...over });
@@ -131,7 +132,7 @@ test("detail shows the whole memory under the pinned conflict line, as in the mo
     "type    bugfix", "topic   bug/sqlite-busy", "scope   project", "project herdr-engram",
     "saved   2026-12-04 14:56:00 UTC", "4m ago, in session 4f2a", "first   2026-12-02 15:00:00 UTC", "revisions 1 → 3",
     "\n   The pane polls engram.db.\n", "\n     - indented item\n", "rev 2 → 3  + added a 250 ms timeout",
-    "esc  back   ↑↓  scroll   [ ]  prev/next   q  close",
+    "esc  back   ↑↓  scroll   [ ]  prev/next   p  pin   q  close",
   ]) assert.ok(out.includes(expected), expected);
   assert.doesNotMatch(out, /┌ session|enter/);
 });
@@ -197,4 +198,29 @@ test("all projects renders the mockup's one-line log with a project column", () 
   const evil = { ...snapshot, events: [event(1, { project: "p\x1b[2J" })], all: { workspace: "w\x1b[2J", older: 0 } };
   assert.doesNotMatch(render(view({ snapshot: evil })).join(""), /\x1b\[2J/);
   assert.match(text(view({ snapshot: { ...snapshot, all: { workspace: null, older: 0 } } })), /a for this project/);
+});
+
+test("detail footer offers pin/unpin, and resolve only for a memory with a pending conflict", () => {
+  const footer = (d: Detail, action?: NonNullable<View["open"]>["action"]) =>
+    strip(render(view({ snapshot: { project: "p", savedToday: 1, events, conflict: null }, open: { detail: d, scroll: 0, action }, width: 100 })).at(-1)!);
+  assert.match(footer(detail), /p  pin/);
+  assert.doesNotMatch(footer(detail), /resolve/);
+  assert.match(footer({ ...detail, pinned: true, judgment: "rel-1" }), /p  unpin   r  resolve/);
+  assert.doesNotMatch(footer({ ...detail, id: "p:1" }), /p  pin/);
+  assert.match(footer(detail, { step: "pick", index: 0 }), /enter  select/);
+  assert.match(footer(detail, { step: "confirm", relation: "supersedes" }), /y  confirm/);
+});
+
+test("detail shows the pinned marker, the relation picker, the confirm step and write outcomes", () => {
+  const d = { ...detail, pinned: true, judgment: "rel-1" };
+  const show = (open: NonNullable<View["open"]>, notice: View["notice"] = null) =>
+    text(view({ snapshot: { project: "p", savedToday: 1, events, conflict: null }, open, notice, height: 40 }));
+  assert.match(show({ detail: d, scroll: 0 }), /★ pinned/);
+  const pick = show({ detail: d, scroll: 0, action: { step: "pick", index: 1 } });
+  for (const r of ["supersedes", "conflicts_with", "related", "compatible", "scoped", "not_conflict"]) assert.ok(pick.includes(r), r);
+  assert.match(pick, /▸ conflicts_with/);
+  assert.match(show({ detail: d, scroll: 0, action: { step: "confirm", relation: "scoped" } }), /Record this conflict as scoped\?/);
+  assert.match(show({ detail: d, scroll: 0 }, { text: "engram's HTTP API is not reachable", error: true }), /not reachable/);
+  const pinnedFeed = text(view({ snapshot: { project: "p", savedToday: 1, events: [event(1, { pinned: true })], conflict: null } }));
+  assert.match(pinnedFeed, /Title 1 ★/);
 });
