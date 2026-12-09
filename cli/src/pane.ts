@@ -2,7 +2,8 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { dbPath, pickCwd, readDetail, readFeed, type Detail, type Snapshot } from "./engram.ts";
-import { displayOrder, maxScroll, render, type View } from "./render.ts";
+import { judge, RELATIONS, setPin } from "./api.ts";
+import { displayOrder, maxScroll, render, type Action, type View } from "./render.ts";
 
 const POLL_MS = 2000; // gentle: engram has no push
 
@@ -50,11 +51,14 @@ let selected: string | null = null;
 let opened: string | null = null; // event id shown in detail
 let loaded: { id: string; detail: Detail | null } | null = null;
 let scroll = 0;
+let action: Action | undefined; // resolving the open conflict
+let notice: View["notice"] = null;
 
 const view = (): View => ({
   snapshot, error, selected, now: Date.now(),
   width: process.stdout.columns || 80, height: process.stdout.rows || 24,
-  open: opened ? { detail: loaded?.id === opened ? loaded.detail : undefined, scroll } : null,
+  notice,
+  open: opened ? { detail: loaded?.id === opened ? loaded.detail : undefined, scroll, action } : null,
 });
 
 function draw() {
@@ -102,11 +106,49 @@ async function load() {
 function show(id: string | null) {
   opened = id;
   scroll = 0;
+  action = undefined;
+  notice = null;
   draw();
   load().then(draw, (e) => {
     error = (e as Error).message;
     draw();
   });
+}
+
+// pin/unpin and judgments: the API call, then a fresh read so the screen shows engram's new state.
+async function write(what: string, call: () => Promise<void>) {
+  try {
+    await call();
+    notice = { text: what, error: false };
+  } catch (e) {
+    notice = { text: (e as Error).message, error: true };
+  }
+  action = undefined;
+  draw();
+  await Promise.all([read(), load()]).catch((e) => (error = (e as Error).message));
+  draw();
+}
+
+function pin() {
+  const d = loaded?.id === opened ? loaded.detail : null;
+  if (d && (d.id[0] === "o" || d.id[0] === "c")) write(d.pinned ? "Unpinned." : "Pinned.", () => setPin(d.recordId, !d.pinned));
+}
+
+// r: pick a relation, confirm, then judge.
+function resolveKey(key: string, arrow: number) {
+  const d = loaded?.id === opened ? loaded.detail : null;
+  if (!action) {
+    if (d?.judgment) action = { step: "pick", index: 0 };
+  } else if (action.step === "pick") {
+    if (arrow) action = { step: "pick", index: Math.max(0, Math.min(RELATIONS.length - 1, action.index + arrow)) };
+    else if (key === "\r" || key === "\n") action = { step: "confirm", relation: RELATIONS[action.index][0] };
+    else if (key === "\x1b") action = undefined;
+  } else if (key === "y" && d?.judgment) {
+    const [relation, id] = [action.relation, d.judgment];
+    write(`Conflict resolved as ${relation}.`, () => judge(id, relation));
+    return;
+  } else if (key === "\x1b" || key === "n") action = undefined;
+  draw();
 }
 
 function open() {
@@ -154,7 +196,9 @@ process.stdin.on("data", (data) => {
     if (arrow) move(arrow);
     else if (key === "\r" || key === "\n") open();
     else if (key === "a") toggleScope();
-  } else if (arrow) scrollBy(arrow);
+  } else if (action || key === "r") resolveKey(key, arrow);
+  else if (key === "p") pin();
+  else if (arrow) scrollBy(arrow);
   else if (key === "[") step(-1);
   else if (key === "]") step(1);
   else if (key === "\x1b") show(null);

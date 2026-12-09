@@ -14,10 +14,10 @@ export function fixture() {
   sql(`pragma journal_mode=wal;
     create table sessions (id text primary key, project text, directory text, started_at text, ended_at text, summary text);
     create table observations (id integer primary key autoincrement, session_id text, type text, title text, content text,
-      project text, scope text default 'project', topic_key text, revision_count integer, created_at text, updated_at text, deleted_at text, sync_id text);
+      project text, scope text default 'project', topic_key text, revision_count integer, pinned integer not null default 0, created_at text, updated_at text, deleted_at text, sync_id text);
     create table observation_versions (id integer primary key autoincrement, observation_id integer, content text, version integer);
     create table user_prompts (id integer primary key autoincrement, session_id text, content text, project text, created_at text);
-    create table memory_relations (id integer primary key autoincrement, source_id text, target_id text, relation text,
+    create table memory_relations (id integer primary key autoincrement, sync_id text, source_id text, target_id text, relation text,
       confidence real, judgment_status text, superseded_at text, created_at text);
     create table sync_state (target_key text primary key, lifecycle text, consecutive_failures integer);
     create table sync_mutations (seq integer primary key autoincrement, target_key text, acked_at text, disposition text);`);
@@ -39,8 +39,8 @@ export function fixture() {
     },
     // source/target are observation titles; their sync_id is the title.
     relation(source: string, target: string, o: { status?: string; relation?: string; confidence?: number; supersededAgo?: number; createdAgo?: number } = {}) {
-      sql(`insert into memory_relations (source_id, target_id, relation, confidence, judgment_status, superseded_at, created_at)
-        values (${q(source)}, ${q(target)}, ${q(o.relation ?? "pending")}, ${o.confidence ?? "null"}, ${q(o.status ?? "pending")},
+      sql(`insert into memory_relations (sync_id, source_id, target_id, relation, confidence, judgment_status, superseded_at, created_at)
+        values ('rel-' || (select count(*) + 1 from memory_relations), ${q(source)}, ${q(target)}, ${q(o.relation ?? "pending")}, ${o.confidence ?? "null"}, ${q(o.status ?? "pending")},
         ${q(o.supersededAgo === undefined ? null : stamp(o.supersededAgo))}, ${q(stamp(o.createdAgo ?? 0))})`);
     },
     observation(o: { project: string; title: string; session?: string; type?: string; content?: string; topic?: string;
