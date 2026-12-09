@@ -10,6 +10,17 @@ Requires herdr >= 0.9, Node >= 24, `sqlite3` on `PATH` and engram 3.7.x. No buil
 
 ### Install
 
+From the herdr marketplace (listed at [herdr.dev/plugins](https://herdr.dev/plugins/) as **Engram**), or straight from GitHub:
+
+```sh
+herdr plugin install bitIO/herdr-engram-mod/cli
+herdr plugin update   # later, to pick up new releases
+```
+
+Pin a release with `--ref v0.1.0`. Only the CLI plugin is on the marketplace; the herdr-app mod below is a local copy.
+
+From a local clone (development):
+
 ```sh
 herdr plugin link "$PWD/cli"
 ```
@@ -77,6 +88,10 @@ The project is the one engram recorded sessions for in the workspace directory (
 ```sh
 cd cli && node --test
 ```
+
+### Release
+
+The marketplace lists public repos with the GitHub topic `herdr-plugin` whose default branch has a parseable `cli/herdr-plugin.toml`. To publish: add the topic once (repo settings, or `gh repo edit --add-topic herdr-plugin`); to release, bump `version` in `cli/herdr-plugin.toml` and `cli/package.json`, merge to `main`, then `git tag v<version> && git push origin v<version>` and create a GitHub release for it. The index refreshes every 30 minutes (current release: `v0.1.0`).
 
 ## herdr-app mod (`app/`)
 
