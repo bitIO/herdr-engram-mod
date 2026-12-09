@@ -91,7 +91,7 @@ cd cli && node --test
 
 ### Release
 
-The marketplace lists public repos with the GitHub topic `herdr-plugin` whose default branch has a parseable `cli/herdr-plugin.toml`. To publish: add the topics once (`gh repo edit --add-topic herdr-plugin --add-topic herdr-mod`; `herdr-mod` lists the app mod, which needs `app/RECIPE.md` and `app/preview.png`); to release, bump `version` in `cli/herdr-plugin.toml` and `cli/package.json`, merge to `main`, then `git tag v<version> && git push origin v<version>` and create a GitHub release for it. The index refreshes every 30 minutes (current release: `v0.1.0`).
+The marketplace lists public repos with the GitHub topic `herdr-plugin` whose default branch has a parseable `cli/herdr-plugin.toml`. To publish: add the topics once (`gh repo edit --add-topic herdr-plugin --add-topic herdr-mod`; `herdr-mod` lists the app mod, which needs `app/RECIPE.md` and `app/preview.png`); to release, bump `version` in `cli/herdr-plugin.toml` and `VERSION` in `app/main.js`, merge to `main`, then `git tag v<version> && git push origin v<version>` and create a GitHub release for it. The index refreshes every 30 minutes (current release: `v0.1.0`).
 
 ## herdr-app mod (`app/`)
 
