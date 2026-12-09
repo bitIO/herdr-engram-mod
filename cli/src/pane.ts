@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { dbPath, pickCwd, readDetail, readFeed, type Detail, type Snapshot } from "./engram.ts";
+import { createAgents } from "./agents.ts";
 import { judge, RELATIONS, setPin } from "./api.ts";
 import { displayOrder, maxScroll, render, type Action, type View } from "./render.ts";
 
@@ -44,6 +45,7 @@ async function follow() {
   cwd = await pickCwd(db, [focusedFolder, workspaceFolder].filter(Boolean));
 }
 const db = dbPath();
+const agents = createAgents();
 let snapshot: Snapshot | null = null;
 let error: string | null = null;
 let all = false; // scope: the workspace project, or all projects
@@ -57,7 +59,7 @@ let notice: View["notice"] = null;
 const view = (): View => ({
   snapshot, error, selected, now: Date.now(),
   width: process.stdout.columns || 80, height: process.stdout.rows || 24,
-  notice,
+  notice, agents: agents.byId,
   open: opened ? { detail: loaded?.id === opened ? loaded.detail : undefined, scroll, action } : null,
 });
 
@@ -69,6 +71,7 @@ function draw() {
 async function poll() {
   try {
     await follow();
+    await agents.refresh(); // never throws: a failing hc keeps the last mapping
     await read();
     await load();
     error = null;
