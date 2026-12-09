@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fixture, HOME } from "../fixtures/app-engram.js";
+import { hasEngram, startEngram } from "./engram-server.js";
 
 const element = () => {
   const node = { kids: [], handlers: {}, calls: {} };
@@ -35,6 +36,7 @@ const find = (n, key) => (typeof n === "string" ? null : n.key === key ? n : n.k
 const dir = mkdtempSync(join(tmpdir(), "engram-view-"));
 process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 const db = fixture(dir);
+let target = db; // the database the mod reads: the fixture, or an isolated engram's
 const calls = [], timers = [], commands = [];
 const store = new Map(), posted = [], badges = [], closed = [];
 let blockProps = null, panelHidden = false;
@@ -47,7 +49,7 @@ globalThis.fake = {
     // Same arguments the mod builds, pointed at the fixture instead of ~/.engram.
     exec: async (cmd, args) => {
       calls.push({ cmd, args });
-      return { code: 0, stdout: execFileSync(cmd, args.map((a) => (a.endsWith("/.engram/engram.db") ? db : a)), { encoding: "utf8" }), stderr: "" };
+      return { code: 0, stdout: execFileSync(cmd, args.map((a) => (a.endsWith("/.engram/engram.db") ? target : a)), { encoding: "utf8" }), stderr: "" };
     },
     home: () => HOME,
     theme: () => ({ accent: "ACC", border: "BRD", selected: "SEL", raised: "RAI" }),
@@ -331,4 +333,74 @@ test("switching the focused folder to another project pulses the chip once; load
   assert.equal(cued(), false);
   assert.equal(chip().calls.border_color[0], "BRD");
   pane = null;
+});
+
+test("pin, unpin and resolve a conflict from the detail, through engram's API only", { skip: !hasEngram }, async () => {
+  const server = await startEngram();
+  const saved = { port: process.env.ENGRAM_PORT, now: Date.now };
+  process.env.ENGRAM_PORT = String(server.port);
+  target = server.db;
+  Date.now = () => saved.now.call(Date); // the isolated store is dated today
+  space = "/tmp/p";
+  pane = null;
+  const sql = (q) => execFileSync("sqlite3", ["-readonly", server.db, q], { encoding: "utf8" }).trim();
+  try {
+    const view = new Engram();
+    view.init(null, cx);
+    await settle();
+    const key = sql("select sync_id from observations where id = 1");
+    view.open({ id: `observation:save:${key}`, entity: "observation", key, kind: "observation", label: "Saved", time: Date.now() }, cx);
+    await settle();
+    assert.ok(text(view.render(cx)).includes("Pin"));
+    assert.ok(!text(view.render(cx)).includes("Unpin"));
+
+    find(view.render(cx), "pin").handlers.click({}, cx);
+    await settle();
+    assert.equal(sql("select pinned from observations where id = 1"), "1");
+    assert.ok(text(view.render(cx)).includes("Unpin")); // the detail reflects it on the next read
+    view.open(null, cx);
+    await settle();
+    assert.ok(text(view.render(cx)).includes("pinned")); // and so does the feed
+
+    view.open({ id: `observation:save:${key}`, entity: "observation", key, kind: "observation", label: "Saved", time: Date.now() }, cx);
+    await settle();
+    find(view.render(cx), "pin").handlers.click({}, cx);
+    await settle();
+    assert.equal(sql("select pinned from observations where id = 1"), "0");
+
+    // API unreachable: a clear message, nothing changes.
+    process.env.ENGRAM_PORT = "1";
+    find(view.render(cx), "pin").handlers.click({}, cx);
+    await settle();
+    assert.ok(text(view.render(cx)).includes("Can't reach engram's HTTP API"));
+    assert.equal(sql("select pinned from observations where id = 1"), "0");
+    process.env.ENGRAM_PORT = String(server.port);
+
+    const rel = sql("select sync_id from memory_relations where judgment_status = 'pending'");
+    view.open({ id: rel, entity: "conflict", key: rel, kind: "conflict", label: "Conflict", time: Date.now() }, cx);
+    await settle();
+    assert.equal(find(view.render(cx), "pin"), undefined); // a conflict has no pin
+    find(view.render(cx), "resolve").handlers.click({}, cx);
+    for (const r of ["supersedes", "conflicts_with", "related", "compatible", "scoped", "not_conflict"]) assert.ok(find(view.render(cx), `relation-${r}`), r);
+    find(view.render(cx), "relation-scoped").handlers.click({}, cx);
+    assert.ok(text(view.render(cx)).includes("Mark this conflict as scoped"));
+    assert.equal(sql("select judgment_status from memory_relations"), "pending"); // not written before the confirm
+    find(view.render(cx), "cancel").handlers.click({}, cx);
+    assert.equal(sql("select judgment_status from memory_relations"), "pending");
+    find(view.render(cx), "relation-scoped").handlers.click({}, cx); // cancel from the confirm goes back to the picker
+    find(view.render(cx), "confirm").handlers.click({}, cx);
+    await settle();
+    assert.equal(sql("select relation || ' ' || judgment_status from memory_relations"), "scoped judged");
+    assert.equal(find(view.render(cx), "resolve"), undefined);
+    view.open(null, cx);
+    await settle();
+    assert.ok(!text(view.render(cx)).includes("waiting for judgment"));
+
+    assert.ok(calls.filter((c) => c.cmd === "sqlite3").every((c) => c.args[0] === "-readonly"));
+  } finally {
+    Date.now = saved.now;
+    if (saved.port === undefined) delete process.env.ENGRAM_PORT; else process.env.ENGRAM_PORT = saved.port;
+    target = db;
+    server.stop();
+  }
 });

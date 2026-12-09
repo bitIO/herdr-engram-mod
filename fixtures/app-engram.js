@@ -12,7 +12,7 @@ export function fixture(dir) {
   db.exec(`
     create table sessions(id text primary key, project text, directory text, started_at text, ended_at text, summary text);
     create table observations(id integer primary key, sync_id text, session_id text, type text, title text, content text, project text, scope text,
-      topic_key text, revision_count int, created_at text, updated_at text, deleted_at text);
+      topic_key text, revision_count int, created_at text, updated_at text, deleted_at text, pinned int default 0);
     create table user_prompts(id integer primary key, sync_id text, session_id text, content text, project text, created_at text);
     create table memory_relations(sync_id text, source_id text, target_id text, relation text, reason text, confidence real, judgment_status text, superseded_at text, created_at text);
     create table sync_state(target_key text, lifecycle text, consecutive_failures int, last_success_at text, last_error text, reason_message text);
@@ -22,7 +22,7 @@ export function fixture(dir) {
   const insert = (table, ...values) => db.prepare(`insert into ${table} values (${values.map(() => "?")})`).run(...values);
   const session = (id, project, started, ended = null, summary = null) => insert("sessions", id, project, `${HOME}/dev/${project}`, ago(started), ended && ago(ended), summary);
   const obs = (id, sid, project, title, created, { rev = 1, updated = created, deleted = null, content = "" } = {}) =>
-    insert("observations", null, id, sid, "decision", title, content, project, "project", "arch/feed", rev, ago(created), ago(updated), deleted && ago(deleted));
+    insert("observations", null, id, sid, "decision", title, content, project, "project", "arch/feed", rev, ago(created), ago(updated), deleted && ago(deleted), 0);
   session("live-1", "alpha", 360);
   session("done-1", "alpha", 3500, 2460, "Mapped schema");
   session("beta-1", "beta", 300);
