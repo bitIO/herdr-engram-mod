@@ -75,7 +75,8 @@ select json_object(
     'topic', topic, 'project', project, 'session', session)) from conflicts),
   'sessions', (select json_group_array(json_object('id', id, 'started', started_at, 'ended', ended_at)) from sessions
     where id in (select session from events union select session from conflicts)),
-  'sync', (select json_object('lifecycle', lifecycle, 'failures', consecutive_failures, 'pushed', last_success_at) from sync_state where target_key = 'cloud')
+  'sync', (select json_object('lifecycle', lifecycle, 'failures', consecutive_failures, 'pushed', last_success_at,
+    'message', coalesce(nullif(reason_message, ''), last_error)) from sync_state where target_key = 'cloud')
 )`;
 }
 
@@ -105,11 +106,26 @@ function describe(e) {
   return { kind: "observation", label, title: line(e.title) || "(untitled)", meta, snippet: label === "Saved" ? line(e.content) : "" };
 }
 
-export function syncState(sync) {
-  if (!sync) return null;
-  if (sync.failures > 0 || sync.lifecycle === "failing") return "failing";
-  return sync.lifecycle === "degraded" ? "degraded" : "ok";
+/** The projects engram says block the sync ("not enrolled: name=count, ..."), or null when the wording isn't that. Names may hold spaces and dots. */
+export function parseBlocked(message) {
+  const m = /not enrolled: (.+?)(?:\. |$)/s.exec(message ?? "");
+  const pairs = m?.[1].split(", ").map((p) => /^(.+)=(\d+)$/s.exec(p));
+  return pairs?.every(Boolean) ? pairs.map((p) => ({ name: p[1], count: Number(p[2]) })) : null;
 }
+
+/** ignored: project names the user chose to ignore. Degraded only because of ignored projects counts as ok. */
+export function syncStatus(sync, ignored = []) {
+  if (!sync) return null;
+  if (sync.failures > 0 || sync.lifecycle === "failing") return { state: "failing", waiting: sync.waiting, blocked: [], ignored: 0 };
+  if (sync.lifecycle !== "degraded") return { state: "ok", waiting: sync.waiting, blocked: [], ignored: 0 };
+  const found = parseBlocked(sync.message);
+  if (!found?.length) return { state: "degraded", waiting: sync.waiting, blocked: [], ignored: 0 }; // unknown wording: today's behaviour
+  const blocked = found.map((b) => ({ ...b, ignored: ignored.includes(b.name) }));
+  const active = blocked.filter((b) => !b.ignored);
+  return { state: active.length ? "degraded" : "ok", waiting: active.reduce((n, b) => n + b.count, 0), blocked, ignored: blocked.length - active.length };
+}
+
+export const syncState = (sync, ignored) => syncStatus(sync, ignored)?.state ?? null;
 
 function sessionName(id) {
   if (!id) return "no session";
@@ -165,9 +181,9 @@ export function buildModel(raw, now, all, type = null) {
   const last = Math.max(...events.map((e) => e.time));
   const projects = new Set(events.map((e) => e.project).filter(Boolean)).size;
   const note = all ? `${projects} ${projects === 1 ? "project" : "projects"} active today` : events.length ? `last change ${age(now - last)} ago` : "no changes today";
-  const sync = syncState(raw.sync), pushed = parseTime(raw.sync?.pushed);
+  const status = syncStatus(raw.sync, raw.ignored), sync = status?.state ?? null, pushed = parseTime(raw.sync?.pushed);
   const attention = all || (type && type !== "Conflicts") ? [] : conflicts;
-  return { counts, attention, groups, hidden: listed.length - shown.length, sync, pushed: pushed ? age(now - pushed) : null, live: sessions.filter((s) => s.live).length, note };
+  return { counts, attention, groups, hidden: listed.length - shown.length, sync, blocked: status?.blocked ?? [], ignored: status?.ignored ?? 0, pushed: pushed ? age(now - pushed) : null, live: sessions.filter((s) => s.live).length, note };
 }
 
 export function explain(message, db) {
@@ -247,10 +263,10 @@ export async function loadDetail(query, { entity, key }) {
 }
 
 /** query(sql) resolves with sqlite3's stdout. filtered(type) is the model with only that kind listed, from the same read. */
-export async function loadFeed(query, { all, folder, home, now }) {
+export async function loadFeed(query, { all, folder, home, now, ignored = [] }) {
   const project = all ? null : resolveProject(folder, home, JSON.parse(await query(DIRECTORIES_SQL)));
   if (!all && project === null) return { project: null, model: null };
-  const raw = JSON.parse(await query(feedSql(project, now)));
+  const raw = { ...JSON.parse(await query(feedSql(project, now))), ignored };
   return { project, model: buildModel(raw, now, all), filtered: (type) => buildModel(raw, now, all, type) };
 }
 

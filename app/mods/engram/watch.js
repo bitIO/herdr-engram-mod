@@ -1,6 +1,6 @@
 // Pure toast and badge logic: one query over engram's database, then a diff against what was already announced.
 
-import { age, parseTime, syncState } from "./feed.js";
+import { age, parseTime, syncStatus } from "./feed.js";
 
 const TOASTS = 3;
 // "Stays until sync recovers": a day, retracted earlier on recovery.
@@ -13,7 +13,7 @@ export const WATCH_SQL = `select json_object(
     join observations s on s.sync_id = r.source_id and s.deleted_at is null
     join observations t on t.sync_id = r.target_id and t.deleted_at is null
     where r.judgment_status = 'pending' and r.superseded_at is null),
-  'sync', (select json_object('lifecycle', lifecycle, 'failures', consecutive_failures, 'error', substr(coalesce(nullif(last_error, ''), reason_message), 1, 300),
+  'sync', (select json_object('lifecycle', lifecycle, 'failures', consecutive_failures, 'error', substr(coalesce(nullif(last_error, ''), reason_message), 1, 300), 'message', coalesce(nullif(reason_message, ''), last_error),
       'waiting', (select count(*) from sync_mutations where target_key = 'cloud' and acked_at is null and disposition = 'pending'))
     from sync_state where target_key = 'cloud')
 )`;
@@ -54,14 +54,15 @@ export function watch(prev, raw, now) {
   if (fresh.length > TOASTS) toasts.push({ title: `${fresh.length - TOASTS} more new conflicts`, level: "error", body: "Waiting for judgment from your agent." });
 
   const was = prev?.sync ?? null;
-  let state = syncState(raw.sync);
+  const status = syncStatus(raw.sync, raw.ignored);
+  let state = status?.state ?? null;
   // A push in progress isn't a recovery: wait until engram settles.
   if (state === "ok" && was && was.state !== "ok" && ["pending", "running"].includes(raw.sync.lifecycle)) state = was.state;
   let sync = was;
   if (state) {
     const behind = state !== "ok";
-    sync = { state, since: behind ? (was && was.state !== "ok" ? was.since : now) : null, waiting: behind ? raw.sync.waiting : 0 };
-    if (was && was.state !== state) toasts.push(syncToast(state, raw.sync, was, now));
+    sync = { state, since: behind ? (was && was.state !== "ok" ? was.since : now) : null, waiting: behind ? status.waiting : 0 };
+    if (was && was.state !== state) toasts.push(syncToast(state, { ...raw.sync, waiting: status.waiting }, was, now));
   }
   const pending = conflicts.length + (sync?.state === "failing" ? 1 : 0);
   return { next: { conflicts: conflicts.map((c) => c.key), sync }, toasts, badge: pending ? String(pending) : null };

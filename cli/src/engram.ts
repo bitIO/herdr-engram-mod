@@ -1,8 +1,8 @@
 // Read-only access to engram's local store (internal engram 3.7.x schema).
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -120,10 +120,61 @@ export type Activity = {
   conflict: { total: number; title: string; oldTitle: string } | null;
 };
 
-export type Sync = { state: "ok" | "degraded" | "failing"; waiting: number } | null; // null: no cloud sync
+export type Blocked = { name: string; count: number; ignored: boolean };
+// blocked: the not-enrolled projects behind a degraded sync, ignored ones included; ignored: how many of them
+export type Sync = { state: "ok" | "degraded" | "failing"; waiting: number; blocked: Blocked[]; ignored: number } | null; // null: no cloud sync
+
+// The projects the user ignores in the sync alert: one JSON array of names, shared with the app. Never engram's data.
+export const ignoreFile = (home = homedir()) => join(home, ".config", "herdr-engram", "ignored-projects.json");
+
+export function readIgnored(file = ignoreFile()): string[] {
+  try {
+    const list = JSON.parse(readFileSync(file, "utf8"));
+    return Array.isArray(list) ? list.filter((n) => typeof n === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Adds the name to the list, or removes it when it is there. */
+export function toggleIgnored(name: string, file = ignoreFile()): string[] {
+  const list = readIgnored(file);
+  const next = list.includes(name) ? list.filter((n) => n !== name) : [...list, name];
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(next));
+  return next;
+}
+
+/** The projects engram says block the sync ("not enrolled: name=count, ..."), or null when the wording isn't that. Names may hold spaces and dots. */
+export function parseBlocked(message: string | null | undefined): { name: string; count: number }[] | null {
+  const m = /not enrolled: (.+?)(?:\. |$)/s.exec(message ?? "");
+  const pairs = m?.[1].split(", ").map((p) => /^(.+)=(\d+)$/s.exec(p));
+  return pairs?.every(Boolean) ? pairs.map((p) => ({ name: p![1], count: Number(p![2]) })) : null;
+}
+
+/** The app's syncStatus: degraded only because of ignored projects counts as ok. */
+export function syncStatus(raw: { lifecycle: string; failures: number; waiting: number; message?: string | null }, ignored: string[]): NonNullable<Sync> {
+  if (raw.failures > 0 || raw.lifecycle === "failing") return { state: "failing", waiting: raw.waiting, blocked: [], ignored: 0 };
+  if (raw.lifecycle !== "degraded") return { state: "ok", waiting: raw.waiting, blocked: [], ignored: 0 };
+  const found = parseBlocked(raw.message);
+  if (!found?.length) return { state: "degraded", waiting: raw.waiting, blocked: [], ignored: 0 }; // unknown wording: show degraded
+  const blocked = found.map((b) => ({ ...b, ignored: ignored.includes(b.name) }));
+  const active = blocked.filter((b) => !b.ignored);
+  return { state: active.length ? "degraded" : "ok", waiting: active.reduce((n, b) => n + b.count, 0), blocked, ignored: blocked.length - active.length };
+}
+
+export async function readSync(db: string, ignored = readIgnored()): Promise<Sync> {
+  const [row] = await query<{ sync: string | null }>(db, SYNC_SQL);
+  return row.sync ? syncStatus(JSON.parse(row.sync), ignored) : null;
+}
+
+const SYNC_SQL_OBJECT = `select json_object('lifecycle', lifecycle, 'failures', consecutive_failures, 'message', coalesce(nullif(reason_message, ''), last_error),
+  'waiting', (select count(*) from sync_mutations where target_key = 'cloud' and acked_at is null and disposition = 'pending'))
+  from sync_state where target_key = 'cloud'`;
+const SYNC_SQL = `select (${SYNC_SQL_OBJECT}) as sync`;
 
 // What the sidebar tokens need, for any number of workspaces, in a fixed number of queries.
-export async function readStatus(db: string, cwds: string[], home = homedir()) {
+export async function readStatus(db: string, cwds: string[], home = homedir(), ignored = readIgnored()) {
   const rows = await query<Directory>(db, DIRECTORIES_SQL);
   const projects = cwds.map((cwd) => matchProject(rows, cwd, home));
   const since = "datetime('now','-30 minutes')";
@@ -145,19 +196,12 @@ export async function readStatus(db: string, cwds: string[], home = homedir()) {
           join observations n on n.sync_id = r.source_id and n.deleted_at is null
           join observations o on o.sync_id = r.target_id and o.deleted_at is null
           where r.judgment_status = 'pending' and r.superseded_at is null) where nth = 1) as conflicts,
-       (select json_object('lifecycle', lifecycle, 'failures', consecutive_failures,
-          'waiting', (select count(*) from sync_mutations where target_key = 'cloud' and acked_at is null and disposition = 'pending'))
-          from sync_state where target_key = 'cloud') as sync`,
+       (${SYNC_SQL_OBJECT}) as sync`,
   );
   const saved: Record<string, number> = JSON.parse(row.saved);
   const live: Record<string, number> = JSON.parse(row.live);
   const conflicts: (NonNullable<Activity["conflict"]> & { project: string })[] = JSON.parse(row.conflicts);
-  const raw: { lifecycle: string; failures: number; waiting: number } | null = row.sync ? JSON.parse(row.sync) : null;
-  // The same states as the app's syncState.
-  const sync: Sync = raw && {
-    state: raw.failures > 0 || raw.lifecycle === "failing" ? "failing" : raw.lifecycle === "degraded" ? "degraded" : "ok",
-    waiting: raw.waiting,
-  };
+  const sync: Sync = row.sync ? syncStatus(JSON.parse(row.sync), ignored) : null;
   const activity = projects.map((p): Activity | null =>
     p === null ? null : { saved: saved[p] ?? 0, live: live[p] ?? 0, conflict: conflicts.find((c) => c.project === p) ?? null });
   return { activity, sync };

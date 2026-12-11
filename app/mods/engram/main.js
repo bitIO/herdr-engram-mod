@@ -5,6 +5,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { spaces, focused, exec, home, theme, run, window, layout, props, closeOverlay, nextCommand, checking, shared, setShared, notify, setBadge, readTextFile } from "herdr";
+import { readIgnored, toggleIgnored } from "./ignore.js";
 import { loadFeed, loadDetail, sqliteArgs, explain, age, projectSwitched } from "./feed.js";
 import { watch, WATCH_SQL } from "./watch.js";
 import { agentTracker, agentText } from "./agents.js";
@@ -81,6 +82,7 @@ export default class Engram extends View {
     this.working = false; // a write is in flight
     this.actionError = null;
     this.watching = false;
+    this.managing = false; // the blocked-projects list replaces the feed
     this.badge = undefined; // unset: the app forgets the badge when it quits
     this.sticky = null; // the failing toast this copy posted; never persisted, overlay ids don't outlive the app
     if (checking()) return;
@@ -106,7 +108,7 @@ export default class Engram extends View {
     this.watching = true;
     cx.spawn(async () => {
       try {
-        const raw = JSON.parse(await query(WATCH_SQL));
+        const raw = { ...JSON.parse(await query(WATCH_SQL)), ignored: await readIgnored(readTextFile, home()) };
         // No await from here on: copies share what was announced, so only one of them posts it.
         const { next, toasts, badge } = watch(shared("engram.watch") ?? null, raw, Date.now());
         // Whoever noticed the change, the copy that posted the failing toast retracts it.
@@ -176,6 +178,16 @@ export default class Engram extends View {
     });
   }
 
+  /** Ignoring (or restoring) a blocked project only edits the shared list; engram is untouched. */
+  ignore(name, cx) {
+    cx.spawn(async (cx) => {
+      try { await toggleIgnored(exec, readTextFile, home(), name); } catch (e) { this.error = String(e?.message ?? e); }
+      cx.notify();
+      this.refresh(cx);
+      this.announce(cx);
+    });
+  }
+
   pin(on, cx) { this.act(() => setPinned(exec, this.record.id, on), cx); }
 
   resolve(cx) { this.act(() => judge(exec, this.detail.key, this.choice), cx); }
@@ -193,7 +205,7 @@ export default class Engram extends View {
           at = folder();
           detail = this.detail;
           try {
-            feed = { ...(await loadFeed(query, { all, folder: at, home: home(), now: Date.now() })), all, folder: at };
+            feed = { ...(await loadFeed(query, { all, folder: at, home: home(), now: Date.now(), ignored: await readIgnored(readTextFile, home()) })), all, folder: at };
             error = null;
           } catch (e) {
             error = explain(String(e?.message ?? e), database());
@@ -340,10 +352,20 @@ export default class Engram extends View {
     return div().px(14).py(12).text_size(12).text_color(t.muted).child(text);
   }
 
+  blocked(t, m) {
+    const row = (b) => h_flex().id(`ignore-${b.name}`).cursor_pointer().hover((s) => s.bg(t.raised)).px(14).py(5).gap(8).items_center()
+      .role("button").accessibility_label(`${b.ignored ? "Stop ignoring" : "Ignore"} ${b.name}`).on_click((_e, cx) => this.ignore(b.name, cx))
+      .child(div().flex_1().min_w(0).truncate().text_color(b.ignored ? t.muted : t.foreground).child(b.name))
+      .child(div().text_size(12).text_color(t.muted).child(String(b.count)))
+      .child(div().w(52).text_size(12).text_color(t.accent).child(b.ignored ? "ignored" : "ignore"));
+    return [div().px(14).pt(12).pb(6).text_size(12).text_color(t.muted).child("Projects blocking the sync (not enrolled). Click to ignore or restore."), ...m.blocked.map(row)];
+  }
+
   content(t) {
     const list = this.error ? [this.message(t, this.error)] : [];
     if (!this.feed) return list.length ? list : [this.message(t, "Reading engram…")];
     const m = listing(this.feed, this.type);
+    if (this.managing && this.feed.model?.blocked.length) return this.blocked(t, this.feed.model);
     if (!m) return [...list, this.message(t, "No engram project for this space's folder. Choose All to see every project.")];
     if (m.attention.length) list.push(this.attention(t, m.attention));
     list.push(this.counts(t, m.counts));
@@ -441,7 +463,9 @@ export default class Engram extends View {
   footer(t) {
     const m = this.feed?.model;
     return h_flex().px(14).py(9).gap(8).border_t(1).border_color(t.border).text_size(12).text_color(t.muted)
-      .when(Boolean(m?.sync), (el) => el.child(div().text_color(SYNC[m.sync]).child(`Sync ${m.sync}`)))
+      .when(Boolean(m?.sync), (el) => el.child(div().id("sync-blocked").text_color(SYNC[m.sync])
+        .when(m.blocked.length > 0, (e) => e.cursor_pointer().role("button").accessibility_label("Manage ignored projects").on_click((_e, cx) => { this.managing = !this.managing; cx.notify(); }))
+        .child(`Sync ${m.sync}${m.ignored ? ` · ${m.ignored} ignored` : ""}${m.blocked.length ? (this.managing ? " ▾" : " ▸") : ""}`)))
       .child(div().flex_1())
       .when(Boolean(m), (el) => el.child(m.note));
   }

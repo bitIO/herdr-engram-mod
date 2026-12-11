@@ -1,7 +1,7 @@
 // The feed pane process: poll engram, redraw, handle keys.
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
-import { dbPath, pickCwd, readDetail, readFeed, type Detail, type Snapshot } from "./engram.ts";
+import { dbPath, pickCwd, readDetail, readFeed, readSync, toggleIgnored, type Detail, type Snapshot, type Sync } from "./engram.ts";
 import { createAgents } from "./agents.ts";
 import { judge, RELATIONS, setPin } from "./api.ts";
 import { displayOrder, maxScroll, render, type Action, type View } from "./render.ts";
@@ -54,12 +54,14 @@ let opened: string | null = null; // event id shown in detail
 let loaded: { id: string; detail: Detail | null } | null = null;
 let scroll = 0;
 let action: Action | undefined; // resolving the open conflict
+let sync: Sync = null;
+let manage: { index: number } | null = null; // the blocked-projects screen
 let notice: View["notice"] = null;
 
 const view = (): View => ({
   snapshot, error, selected, now: Date.now(),
   width: process.stdout.columns || 80, height: process.stdout.rows || 24,
-  notice, agents: agents.byId,
+  notice, agents: agents.byId, sync, manage,
   open: opened ? { detail: loaded?.id === opened ? loaded.detail : undefined, scroll, action } : null,
 });
 
@@ -73,6 +75,7 @@ async function poll() {
     await follow();
     await agents.refresh(); // never throws: a failing hc keeps the last mapping
     await read();
+    sync = await readSync(db).catch(() => sync);
     await load();
     error = null;
   } catch (e) {
@@ -87,6 +90,19 @@ async function read() {
   const [scope, folder] = [all, cwd];
   const next = await readFeed(db, folder, undefined, scope);
   if (scope === all) snapshot = next;
+}
+
+// s: the projects blocking the sync; enter ignores or restores one, in the list the app reads too.
+function blockedKey(key: string, arrow: number) {
+  const list = sync?.blocked ?? [];
+  if (key === "\x1b") manage = null;
+  else if (arrow) manage = { index: Math.max(0, Math.min(list.length - 1, manage!.index + arrow)) };
+  else if ((key === "\r" || key === "\n") && list[manage!.index]) {
+    toggleIgnored(list[manage!.index].name);
+    readSync(db).then((next) => { sync = next; draw(); }, () => {});
+    return;
+  }
+  draw();
 }
 
 function toggleScope() {
@@ -195,10 +211,12 @@ process.stdin.on("data", (data) => {
   const key = data.toString();
   const arrow = key === "\x1b[A" || key === "\x1bOA" || key === "k" ? -1 : key === "\x1b[B" || key === "\x1bOB" || key === "j" ? 1 : 0;
   if (key === "q" || key === "\x03") quit();
+  else if (manage) blockedKey(key, arrow);
   else if (!opened) {
     if (arrow) move(arrow);
     else if (key === "\r" || key === "\n") open();
     else if (key === "a") toggleScope();
+    else if (key === "s" && sync?.blocked.length) manage = { index: 0 }, draw();
   } else if (action || key === "r") resolveKey(key, arrow);
   else if (key === "p") pin();
   else if (arrow) scrollBy(arrow);
