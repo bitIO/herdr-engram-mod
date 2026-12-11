@@ -463,9 +463,10 @@ export default class Engram extends View {
   footer(t) {
     const m = this.feed?.model;
     return h_flex().px(14).py(9).gap(8).border_t(1).border_color(t.border).text_size(12).text_color(t.muted)
-      .when(Boolean(m?.sync), (el) => el.child(div().id("sync-blocked").text_color(SYNC[m.sync])
-        .when(m.blocked.length > 0, (e) => e.cursor_pointer().role("button").accessibility_label("Manage ignored projects").on_click((_e, cx) => { this.managing = !this.managing; cx.notify(); }))
-        .child(`Sync ${m.sync}${m.ignored ? ` · ${m.ignored} ignored` : ""}${m.blocked.length ? (this.managing ? " ▾" : " ▸") : ""}`)))
+      .when(Boolean(m?.sync), (el) => el.child(h_flex().id("sync-blocked").gap(5).items_center().text_color(SYNC[m.sync])
+        .when(m.blocked.length > 0, (e) => e.cursor_pointer().role("button").accessibility_label("Manage ignored projects").on_click((_e, cx) => { this.managing = !this.managing; cx.notify(); })
+          .child(svg("mods/engram/settings.svg").size(12).text_color(SYNC[m.sync])))
+        .child(`Sync ${m.sync}${m.ignored ? ` · ${m.ignored} ignored` : ""}`)))
       .child(div().flex_1())
       .when(Boolean(m), (el) => el.child(m.note));
   }

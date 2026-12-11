@@ -31,7 +31,7 @@ Two blocks, both the same mod (`props.role` picks which):
 
 ## Built from
 
-Files (all in `mods/engram/`): `mod.json`, `main.js` (the `View`, both roles), `feed.js` (SQL and view model), `watch.js` (toast and badge diff), `actions.js` (writes), `agents.js` (terminal attribution), `engram.svg` (16px icon), `keys.json`, `jsconfig.json`. Imports: `gpui-kit`, `gpui-base` (`v_flex`, `h_flex`, `TextView.markdown`) and `herdr` (`spaces`, `focused`, `exec`, `home`, `theme`, `run`, `window`, `layout`, `props`, `closeOverlay`, `nextCommand`, `checking`, `shared`, `setShared`, `notify`, `setBadge`, `readTextFile`). Colors from `theme()` except the fixed ones above.
+Files (all in `mods/engram/`): `mod.json`, `main.js` (the `View`, both roles), `feed.js` (SQL and view model), `watch.js` (toast and badge diff), `actions.js` (writes), `agents.js` (terminal attribution), `ignore.js` (shared ignored-projects file), `engram.svg` (16px icon), `settings.svg` (gear on the actionable sync footer), `keys.json`, `jsconfig.json`. Imports: `gpui-kit`, `gpui-base` (`v_flex`, `h_flex`, `TextView.markdown`) and `herdr` (`spaces`, `focused`, `exec`, `home`, `theme`, `run`, `window`, `layout`, `props`, `closeOverlay`, `nextCommand`, `checking`, `shared`, `setShared`, `notify`, `setBadge`, `readTextFile`). Colors from `theme()` except the fixed ones above.
 
 `mod.json`: `{"place":"none","title":"engram","palette":[...]}` with three palette entries: `layout.toggle {id:"engram-panel"}`, `engram.toggle`, `mod.open {name:"engram"}`, all group `engram`.
 
