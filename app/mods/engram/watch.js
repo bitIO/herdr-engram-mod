@@ -62,7 +62,9 @@ export function watch(prev, raw, now) {
   if (state) {
     const behind = state !== "ok";
     sync = { state, since: behind ? (was && was.state !== "ok" ? was.since : now) : null, waiting: behind ? status.waiting : 0 };
-    if (was && was.state !== state) toasts.push(syncToast(state, { ...raw.sync, waiting: status.waiting }, was, now));
+    // Only ignoring the blockers isn't a catch-up: those mutations are still pending.
+    const ignoredOnly = state === "ok" && raw.sync.lifecycle === "degraded" && status.ignored > 0;
+    if (was && was.state !== state && !ignoredOnly) toasts.push(syncToast(state, { ...raw.sync, waiting: status.waiting }, was, now));
   }
   const pending = conflicts.length + (sync?.state === "failing" ? 1 : 0);
   return { next: { conflicts: conflicts.map((c) => c.key), sync }, toasts, badge: pending ? String(pending) : null };

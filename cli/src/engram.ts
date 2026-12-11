@@ -137,6 +137,7 @@ export function readIgnored(file = ignoreFile()): string[] {
 }
 
 /** Adds the name to the list, or removes it when it is there. */
+// shortcut: read-modify-write without a lock, so a simultaneous app+CLI toggle can lose one change; use an atomic rename if that matters.
 export function toggleIgnored(name: string, file = ignoreFile()): string[] {
   const list = readIgnored(file);
   const next = list.includes(name) ? list.filter((n) => n !== name) : [...list, name];

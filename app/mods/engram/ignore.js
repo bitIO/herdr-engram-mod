@@ -14,6 +14,7 @@ export function parseIgnored(text) {
 export const readIgnored = async (readTextFile, home) => parseIgnored(await readTextFile(ignoreFile(home)));
 
 /** Adds the name to the list, or removes it when it is there. */
+// shortcut: read-modify-write without a lock, so a simultaneous app+CLI toggle can lose one change; use an atomic rename if that matters.
 export async function toggleIgnored(exec, readTextFile, home, name) {
   const list = await readIgnored(readTextFile, home);
   const next = list.includes(name) ? list.filter((n) => n !== name) : [...list, name];

@@ -5,8 +5,9 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { parseBlocked, readIgnored, readStatus, toggleIgnored } from "../src/engram.ts";
-import { token } from "../src/render.ts";
+import { stripVTControlCharacters as strip } from "node:util";
+import { parseBlocked, readIgnored, readStatus, syncStatus, toggleIgnored } from "../src/engram.ts";
+import { render, token } from "../src/render.ts";
 import * as app from "../../app/mods/engram/feed.js";
 import { toggleIgnored as appToggle, readIgnored as appRead, ignoreFile } from "../../app/mods/engram/ignore.js";
 import { watch } from "../../app/mods/engram/watch.js";
@@ -81,6 +82,9 @@ test("app: no Sync degraded toast while every blocked project is ignored; a new 
   assert.match(fresh.toasts[0].body, /2 mutations/);
   const failing = watch(quiet.next, { conflicts: [], sync: sync(MESSAGE, { failures: 1 }), ignored: EVERY }, 4000);
   assert.deepEqual(failing.toasts.map((t) => t.title), ["Sync failing"]);
+  // Ignoring every blocker is not a catch-up: mutations are still pending, so no toast.
+  const open = watch(null, { conflicts: [], sync: sync(MESSAGE), ignored: [] }, 1).next;
+  assert.deepEqual(watch(open, { conflicts: [], sync: sync(MESSAGE), ignored: EVERY }, 2).toasts, []);
   // Nothing ignored: today's toast.
   const healthy = watch(null, { conflicts: [], sync: { ...sync(MESSAGE), lifecycle: "healthy" }, ignored: [] }, 1).next;
   assert.deepEqual(watch(healthy, { conflicts: [], sync: sync(MESSAGE), ignored: [] }, 2).toasts.map((t) => t.title), ["Sync degraded"]);
@@ -92,4 +96,15 @@ test("app: the status lists the blocked projects with their count and how many a
   assert.deepEqual(status!.blocked[0], { name: ".claude", count: 3, ignored: true });
   assert.equal(app.syncState({ lifecycle: "degraded", failures: 0, message: "weird", waiting: 1 }, [".claude"]), "degraded");
   assert.equal(app.syncState(null), null);
+});
+
+test("the blocked-projects screen lists each project with its count and the feed footer points to it", () => {
+  const sync = syncStatus({ lifecycle: "degraded", failures: 0, waiting: 316, message: MESSAGE }, [".claude"]);
+  const base = { snapshot: { project: "p", savedToday: 1, events: [], conflict: null }, error: null, selected: null, width: 80, height: 20, now: 0, sync };
+  const out = render({ ...base, manage: { index: 0 } }).map(strip).join("\n");
+  for (const b of BLOCKED) assert.match(out, new RegExp(`${b.name.replace(/\./g, "\\.")}\\s+${b.count}\\s+ignore`));
+  assert.match(out, /\.claude\s+3\s+ignored/);
+  assert.equal(out.match(/ignore /g)?.length, 3);
+  assert.match(out, /enter\s+ignore\/restore/);
+  assert.match(render(base).map(strip).join("\n"), /s\s+sync degraded/);
 });

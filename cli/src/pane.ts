@@ -98,7 +98,11 @@ function blockedKey(key: string, arrow: number) {
   if (key === "\x1b") manage = null;
   else if (arrow) manage = { index: Math.max(0, Math.min(list.length - 1, manage!.index + arrow)) };
   else if ((key === "\r" || key === "\n") && list[manage!.index]) {
-    toggleIgnored(list[manage!.index].name);
+    try {
+      toggleIgnored(list[manage!.index].name);
+    } catch (e) {
+      notice = { text: (e as Error).message, error: true };
+    }
     readSync(db).then((next) => { sync = next; draw(); }, () => {});
     return;
   }
