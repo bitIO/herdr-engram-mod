@@ -77,7 +77,9 @@ registerHooks({
   load: (url, context, next) => {
     if (url === "fake:herdr") return stub(herdr);
     if (url === "fake:gpui-kit") return stub("export class View {} export const div = () => globalThis.fake.element(); export const svg = div;");
-    if (url === "fake:gpui-base") return stub("export const h_flex = () => globalThis.fake.element(); export const v_flex = h_flex; export const TextView = { markdown: (id, source) => globalThis.fake.element().child(source) };");
+    if (url === "fake:gpui-base") return stub("export const h_flex = () => globalThis.fake.element(); export const v_flex = h_flex; export const TextView = { markdown: (id, source) => globalThis.fake.element().child(source) };"
+      + " class State { constructor() { this.v = ''; } static new() { return new State(); } set_value(v) { this.v = v; } value() { return this.v; } }"
+      + " export const InputState = State, TextareaState = State; export const Input = { new: () => globalThis.fake.element() }, Textarea = Input;");
     return next(url, context);
   },
 });

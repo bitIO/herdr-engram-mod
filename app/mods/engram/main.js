@@ -85,6 +85,7 @@ export default class Engram extends View {
     this.managing = false; // the blocked-projects list replaces the feed
     this.viewing = null; // the blocked project whose memories replace the list
     this.items = undefined; // its memories: undefined while reading
+    this.itemsOf = null; // the project those memories belong to
     this.ptype = null; // the memory type chip it is filtered to
     this.editing = null; // id of the memory in the edit form
     this.confirming = null; // id of the memory waiting for its delete confirmation
@@ -216,12 +217,12 @@ export default class Engram extends View {
   save(id, cx) {
     this.act(async () => {
       await editObservation(exec, id, this.viewing, { title: this.title.value(), content: this.text.value() });
-      this.editing = null;
+      if (this.editing === id) this.editing = null; // a later editor stays open
     }, cx);
   }
 
   remove(id, cx) {
-    this.act(async () => { await deleteObservation(exec, id, this.viewing); this.confirming = null; }, cx);
+    this.act(async () => { await deleteObservation(exec, id, this.viewing); if (this.confirming === id) this.confirming = null; }, cx);
   }
 
   pin(on, cx) { this.act(() => setPinned(exec, this.record.id, on), cx); }
@@ -232,7 +233,7 @@ export default class Engram extends View {
     if (this.busy) return;
     this.busy = true;
     cx.spawn(async (cx) => {
-      let all, at, detail, feed = this.feed, error = null, record, recordError, items = this.items, viewed = null;
+      let all, at, detail, feed = this.feed, error = null, record, recordError, items = this.items, itemsOf = this.itemsOf;
       try {
         await this.agents.update(Date.now()); // before the loop: it is cheap, and a failure only drops the attribution
         // Read again if the scope or the space moved while sqlite was running.
@@ -258,14 +259,14 @@ export default class Engram extends View {
             }
           }
         } while (all !== this.all || at !== folder() || detail !== this.detail);
-        viewed = this.viewing;
+        const viewed = this.viewing;
         if (viewed) {
-          try { items = await loadProject(query, viewed); } catch (e) { error = explain(String(e?.message ?? e), database()); }
+          try { items = await loadProject(query, viewed); itemsOf = viewed; } catch (e) { error = explain(String(e?.message ?? e), database()); }
         }
       } finally {
         this.busy = false;
       }
-      if (!this.viewing || viewed !== this.viewing) items = undefined; // closed or switched while reading
+      if (!this.viewing || itemsOf !== this.viewing) items = undefined; // closed, switched, or another project's rows
       // Every redraw repaints the whole window: only when something visible changed.
       // An event opened from one space's feed doesn't belong to another's.
       const moved = Boolean(detail && !all && this.feed && this.feed.folder !== at);
@@ -283,6 +284,7 @@ export default class Engram extends View {
       this.record = record;
       this.recordError = recordError;
       this.items = items;
+      this.itemsOf = items === undefined ? null : itemsOf;
       if (moved) this.detail = null;
       cx.notify();
     });
