@@ -23,6 +23,7 @@ test("a project's memories group into sections by type, and the filter keeps one
   const one = buildProject(ROWS, "bugfix");
   assert.equal(one.types.length, 3, "the chips stay while filtered");
   assert.deepEqual(one.groups.map((g) => g.type), ["bugfix"]);
+  assert.equal(buildProject(ROWS, "gone").groups.length, 3, "a filter on a type with no memories left shows all");
 });
 
 const freePort = () => new Promise<number>((resolve) => {

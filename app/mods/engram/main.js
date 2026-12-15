@@ -232,7 +232,7 @@ export default class Engram extends View {
     if (this.busy) return;
     this.busy = true;
     cx.spawn(async (cx) => {
-      let all, at, detail, feed = this.feed, error = null, record, recordError, items = this.items;
+      let all, at, detail, feed = this.feed, error = null, record, recordError, items = this.items, viewed = null;
       try {
         await this.agents.update(Date.now()); // before the loop: it is cheap, and a failure only drops the attribution
         // Read again if the scope or the space moved while sqlite was running.
@@ -258,13 +258,14 @@ export default class Engram extends View {
             }
           }
         } while (all !== this.all || at !== folder() || detail !== this.detail);
-        if (this.viewing) {
-          try { items = await loadProject(query, this.viewing); } catch (e) { error = explain(String(e?.message ?? e), database()); }
+        viewed = this.viewing;
+        if (viewed) {
+          try { items = await loadProject(query, viewed); } catch (e) { error = explain(String(e?.message ?? e), database()); }
         }
       } finally {
         this.busy = false;
       }
-      if (!this.viewing) items = undefined; // closed while reading
+      if (!this.viewing || viewed !== this.viewing) items = undefined; // closed or switched while reading
       // Every redraw repaints the whole window: only when something visible changed.
       // An event opened from one space's feed doesn't belong to another's.
       const moved = Boolean(detail && !all && this.feed && this.feed.folder !== at);

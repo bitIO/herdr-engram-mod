@@ -282,6 +282,7 @@ export const projectSql = (project) =>
 export function buildProject(rows, type = null) {
   const kinds = [...new Set(rows.map((r) => r.type || "other"))];
   const of = (k) => rows.filter((r) => (r.type || "other") === k);
+  if (!kinds.includes(type)) type = null; // its last memory was edited away or deleted: show all
   return { types: kinds.map((k) => ({ type: k, count: of(k).length })), groups: kinds.filter((k) => !type || k === type).map((k) => ({ type: k, items: of(k) })) };
 }
 
