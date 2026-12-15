@@ -13,11 +13,11 @@ const calm = { saved: 9, live: 2, conflict: null };
 const conflict = { total: 1, title: "Watch the WAL file, don't poll", oldTitle: "Poll engram.db every 2s" };
 
 test("token strings are those of the mockup", () => {
-  assert.equal(token(calm, { state: "ok", waiting: 0 }), "engram ● 9 saved/1h  ▸ 2 live  sync ok");
+  assert.equal(token(calm, { state: "ok", waiting: 0, blocked: [], ignored: 0 }), "engram ● 9 saved/1h  ▸ 2 live  sync ok");
   assert.equal(token({ ...calm, live: 0 }, null), "engram ● 9 saved/1h");
   assert.equal(token(calm, { state: "degraded", waiting: 14 }), "engram sync degraded: 14 behind  ● 9 saved/1h  ▸ 2 live");
   assert.equal(token(calm, { state: "failing", waiting: 12 }), "engram sync failing: 12 waiting  ● 9 saved/1h  ▸ 2 live");
-  const pending = token({ ...calm, conflict }, { state: "ok", waiting: 0 });
+  const pending = token({ ...calm, conflict }, { state: "ok", waiting: 0, blocked: [], ignored: 0 });
   assert.equal(pending, "engram ◆ 1 conflict: “Watch the WAL file, don't poll” vs “Poll engram.db every…”");
   assert.equal(pending.length, 80);
 });
@@ -47,11 +47,11 @@ test("status counts each workspace's project: saves in the last hour, live sessi
   const { activity, sync } = await readStatus(f.db, ["/w/app/sub", "/w/other", "/nowhere"]);
   assert.deepEqual(activity.map((a) => a && [a.saved, a.live, a.conflict?.total ?? 0]), [[2, 1, 2], [0, 1, 0], null]);
   assert.equal(activity[0]!.conflict!.title, "Newer");
-  assert.deepEqual(sync, { state: "degraded", waiting: 3 });
+  assert.deepEqual(sync, { state: "degraded", waiting: 3, blocked: [], ignored: 0 });
   f.sync("healthy", 2, 1);
-  assert.deepEqual((await readStatus(f.db, [])).sync, { state: "failing", waiting: 1 });
+  assert.deepEqual((await readStatus(f.db, [])).sync, { state: "failing", waiting: 1, blocked: [], ignored: 0 });
   f.sync("pending");
-  assert.deepEqual((await readStatus(f.db, [])).sync, { state: "ok", waiting: 0 });
+  assert.deepEqual((await readStatus(f.db, [])).sync, { state: "ok", waiting: 0, blocked: [], ignored: 0 });
 });
 
 test("a workspace's token follows its focused pane when that is in a project, else its first pane in one", async () => {

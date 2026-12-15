@@ -14,6 +14,8 @@ export type View = {
   open?: { detail: Detail | null | undefined; scroll: number; action?: Action } | null;
   notice?: { text: string; error: boolean } | null; // outcome of the last write
   agents?: Map<string, Agent>; // engram session id → the herdr terminal that ran it
+  sync?: Sync; // for the s screen
+  manage?: { index: number } | null; // the blocked-projects screen replaces the feed
 };
 
 // Resolving a conflict: pick a relation, then confirm it.
@@ -90,7 +92,7 @@ export function token({ saved, live, conflict }: Activity, sync: Sync): string {
     const first = fit(title, Math.max(room - Math.min(textWidth(old), Math.floor(room * 0.4)), 1));
     value = `${head}“${first}” vs “${fit(old, Math.max(room - textWidth(first), 1))}”${tail}`;
   } else {
-    const calm = [`${GLYPH.saved} ${saved} saved/1h`, live ? `${GLYPH.started} ${live} live` : "", sync?.state === "ok" ? "sync ok" : ""];
+    const calm = [`${GLYPH.saved} ${saved} saved/1h`, live ? `${GLYPH.started} ${live} live` : "", sync?.state === "ok" ? `sync ok${sync.ignored ? ` (${sync.ignored} ignored)` : ""}` : ""];
     value = `engram ${[attention, ...calm].filter(Boolean).join("  ")}`;
   }
   return [...value].slice(0, TOKEN_MAX).join("");
@@ -337,7 +339,20 @@ function frame(header: Line[], content: Line[], top: number, room: number, foote
     .map((l) => paint(l, view.width, l.id !== undefined && l.id === selected));
 }
 
+// The projects blocking the sync: enter ignores or restores the selected one.
+function blockedScreen(view: View): string[] {
+  const { sync, manage, width, height } = view;
+  const list = sync?.blocked ?? [];
+  const head: Line[] = [{ spans: [[" Sync ", DIM], [sync?.state ?? "off", BOLD], [sync?.ignored ? `  ${sync.ignored} ignored` : "", DIM]] }, { spans: [] }];
+  const rows: Line[] = list.length
+    ? list.map((b, i): Line => ({ id: String(i), spans: [[` ${b.name}`, b.ignored ? DIM : BOLD]], right: [[`${b.count}  ${b.ignored ? "ignored" : "ignore "}`, b.ignored ? DIM : CORAL]] }))
+    : [{ spans: [[" No project blocks the sync.", DIM]] }];
+  const footer = keys(["↑↓", "move"], ["enter", "ignore/restore"], ["esc", "back"], ["q", "close"]);
+  return frame(head, rows, Math.max(0, (manage?.index ?? 0) + 2 + head.length - height + 1), Math.max(0, height - head.length - 1), footer, view, String(manage?.index ?? 0));
+}
+
 export function render(view: View): string[] {
+  if (view.manage) return blockedScreen(view);
   if (view.open) {
     const { header, content, room } = detailLayout(view);
     const { detail, action } = view.open;
@@ -386,7 +401,8 @@ export function render(view: View): string[] {
     const last = content.findLastIndex((l) => l.id === selected);
     top = Math.max(0, Math.min(first, last + 2 - room));
   }
-  const footer = keys(["↑↓", "move"], ["enter", "open"], ["a", all ? "this project" : "all projects"], ["q", "close"]);
+  const footer = keys(["↑↓", "move"], ["enter", "open"], ["a", all ? "this project" : "all projects"],
+    ...(view.sync?.blocked.length ? [["s", `sync ${view.sync.state}${view.sync.ignored ? `, ${view.sync.ignored} ignored` : ""}`] as [string, string]] : []), ["q", "close"]);
   return frame(header, content, top, room, footer, view, selected);
 }
 

@@ -19,7 +19,7 @@ export function fixture() {
     create table user_prompts (id integer primary key autoincrement, session_id text, content text, project text, created_at text);
     create table memory_relations (id integer primary key autoincrement, sync_id text, source_id text, target_id text, relation text,
       confidence real, judgment_status text, superseded_at text, created_at text);
-    create table sync_state (target_key text primary key, lifecycle text, consecutive_failures integer);
+    create table sync_state (target_key text primary key, lifecycle text, consecutive_failures integer, reason_message text, last_error text);
     create table sync_mutations (seq integer primary key autoincrement, target_key text, acked_at text, disposition text);`);
   return {
     dir, db, sql,
@@ -32,8 +32,8 @@ export function fixture() {
       sql(`insert into user_prompts (session_id, content, project, created_at)
         values (${q(session)}, ${q(content)}, ${q(project)}, ${q(stamp(createdAgo))})`);
     },
-    sync(lifecycle: string, failures = 0, waiting = 0) {
-      sql(`insert or replace into sync_state values ('cloud', ${q(lifecycle)}, ${failures}); delete from sync_mutations;
+    sync(lifecycle: string, failures = 0, waiting = 0, message: string | null = null) {
+      sql(`insert or replace into sync_state values ('cloud', ${q(lifecycle)}, ${failures}, ${q(message)}, null); delete from sync_mutations;
         insert into sync_mutations (target_key, acked_at, disposition) values ('cloud', 'x', 'pending');
         ${"insert into sync_mutations (target_key, disposition) values ('cloud', 'pending');".repeat(waiting)}`);
     },
