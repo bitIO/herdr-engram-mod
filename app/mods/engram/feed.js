@@ -272,3 +272,18 @@ export async function loadFeed(query, { all, folder, home, now, ignored = [] }) 
 
 /** True when a read moved the panel from one project to another: not the first read, not a scope switch, not a refresh of the same project. */
 export const projectSwitched = (prev, next) => Boolean(prev && next && !prev.all && !next.all && prev.project && next.project && prev.project !== next.project);
+
+/** Every live memory of one project, newest first, as one JSON array (read-only, like the feed). */
+export const projectSql = (project) =>
+  `select coalesce(json_group_array(json_object('id', id, 'type', type, 'title', title, 'content', content)), '[]')
+  from (select id, type, title, content from observations where project = ${quote(project)} and deleted_at is null order by updated_at desc, id desc)`;
+
+/** Rows -> the type chips (with counts, always for every type) and the sections of the chosen type (null: all), in first-seen order. */
+export function buildProject(rows, type = null) {
+  const kinds = [...new Set(rows.map((r) => r.type || "other"))];
+  const of = (k) => rows.filter((r) => (r.type || "other") === k);
+  if (!kinds.includes(type)) type = null; // its last memory was edited away or deleted: show all
+  return { types: kinds.map((k) => ({ type: k, count: of(k).length })), groups: kinds.filter((k) => !type || k === type).map((k) => ({ type: k, items: of(k) })) };
+}
+
+export const loadProject = async (query, project) => JSON.parse((await query(projectSql(project))).trim() || "[]");

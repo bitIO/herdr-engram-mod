@@ -24,7 +24,7 @@ test("the query reads pending conflicts and the unsent cloud mutations", () => {
   try {
     const out = JSON.parse(execFileSync("sqlite3", sqliteArgs(fixture(dir), WATCH_SQL), { encoding: "utf8" }));
     assert.deepEqual(out.conflicts.map((c) => [c.key, c.title, c.old, c.project]), [["r1", "Watch the WAL", "Token overflow", "alpha"]]);
-    assert.deepEqual(out.sync, { lifecycle: "degraded", failures: 0, error: "projects are not enrolled", waiting: 2 });
+    assert.deepEqual(out.sync, { lifecycle: "degraded", failures: 0, error: "projects are not enrolled", message: "projects are not enrolled", waiting: 2 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
