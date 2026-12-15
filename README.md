@@ -21,7 +21,7 @@ herdr plugin install bitIO/herdr-engram-mod/cli
 herdr plugin update   # later, to pick up new releases
 ```
 
-Pin a release with `--ref v0.2.0`. The herdr-app mod below is shared separately, at herdr.dev/mods.
+Pin a release with `--ref v0.3.0`. The herdr-app mod below is shared separately, at herdr.dev/mods.
 
 From a local clone (development):
 
@@ -97,7 +97,7 @@ cd cli && node --test
 
 ### Release
 
-The marketplace lists public repos with the GitHub topic `herdr-plugin` whose default branch has a parseable `cli/herdr-plugin.toml`. To publish: add the topics once (`gh repo edit --add-topic herdr-plugin --add-topic herdr-mod`; `herdr-mod` lists the app mod, which needs `app/RECIPE.md` and `app/preview.png`); to release, bump `version` in `cli/herdr-plugin.toml` and `VERSION` in `app/mods/engram/main.js`, merge to `main`, then `git tag v<version> && git push origin v<version>` and create a GitHub release for it. The index refreshes every 30 minutes (current release: `v0.2.0`).
+The marketplace lists public repos with the GitHub topic `herdr-plugin` whose default branch has a parseable `cli/herdr-plugin.toml`. To publish: add the topics once (`gh repo edit --add-topic herdr-plugin --add-topic herdr-mod`; `herdr-mod` lists the app mod, which needs `app/RECIPE.md` and `app/preview.png`); to release, bump `version` in `cli/herdr-plugin.toml` and `VERSION` in `app/mods/engram/main.js`, merge to `main`, then `git tag v<version> && git push origin v<version>` and create a GitHub release for it. The index refreshes every 30 minutes (current release: `v0.3.0`).
 
 ## herdr-app mod (`app/mods/engram/`)
 
