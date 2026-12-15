@@ -45,3 +45,22 @@ export function judge(exec, relationId, relation) {
   if (!RELATIONS.some(([r]) => r === relation)) return Promise.reject(new Error(`Unknown relation ${relation}.`));
   return request(exec, "POST", "/conflicts/judge", JSON.stringify({ judgment_id: relationId, relation }));
 }
+
+// engram 3.7.2 checks the owner: PATCH and DELETE /observations/{id} need ?expected_project=<project> (409 on a mismatch).
+const owned = (id, project) => (Number.isInteger(id) && project
+  ? `/observations/${id}?expected_project=${encodeURIComponent(project)}`
+  : null);
+
+/** Title and content only. Not enrolled projects: the edit stays on this machine. */
+export function editObservation(exec, id, project, { title, content }) {
+  const path = owned(id, project);
+  if (!path) return Promise.reject(new Error("This memory has no id or project."));
+  if (!title.trim()) return Promise.reject(new Error("The title can't be empty."));
+  return request(exec, "PATCH", path, JSON.stringify({ title, content }));
+}
+
+/** engram soft-deletes: the row stays, marked deleted. The panel can't undo it. */
+export function deleteObservation(exec, id, project) {
+  const path = owned(id, project);
+  return path ? request(exec, "DELETE", path) : Promise.reject(new Error("This memory has no id or project."));
+}

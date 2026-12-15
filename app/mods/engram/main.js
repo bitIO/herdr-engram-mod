@@ -3,13 +3,13 @@
 // or hides the layout's "engram-panel" node.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, TextView } from "gpui-base";
+import { v_flex, h_flex, TextView, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { spaces, focused, exec, home, theme, run, window, layout, props, closeOverlay, nextCommand, checking, shared, setShared, notify, setBadge, readTextFile } from "herdr";
 import { readIgnored, toggleIgnored } from "./ignore.js";
-import { loadFeed, loadDetail, sqliteArgs, explain, age, projectSwitched } from "./feed.js";
+import { loadFeed, loadDetail, loadProject, buildProject, markdown, sqliteArgs, explain, age, projectSwitched } from "./feed.js";
 import { watch, WATCH_SQL } from "./watch.js";
 import { agentTracker, agentText } from "./agents.js";
-import { RELATIONS, setPinned, judge } from "./actions.js";
+import { RELATIONS, setPinned, judge, editObservation, deleteObservation } from "./actions.js";
 
 const PANEL = "engram-panel"; // the layout node the button, the key and × show and hide
 const VERSION = "v0.2.0";
@@ -83,6 +83,13 @@ export default class Engram extends View {
     this.actionError = null;
     this.watching = false;
     this.managing = false; // the blocked-projects list replaces the feed
+    this.viewing = null; // the blocked project whose memories replace the list
+    this.items = undefined; // its memories: undefined while reading
+    this.ptype = null; // the memory type chip it is filtered to
+    this.editing = null; // id of the memory in the edit form
+    this.confirming = null; // id of the memory waiting for its delete confirmation
+    this.title = InputState.new({ placeholder: "Title" });
+    this.text = TextareaState.new({ placeholder: "Content", rows: 8 });
     this.badge = undefined; // unset: the app forgets the badge when it quits
     this.sticky = null; // the failing toast this copy posted; never persisted, overlay ids don't outlive the app
     if (checking()) return;
@@ -188,6 +195,35 @@ export default class Engram extends View {
     });
   }
 
+  /** Opens (or, with null, closes) a blocked project's memories. */
+  view(name, cx) {
+    this.viewing = name;
+    this.items = undefined;
+    this.ptype = null;
+    this.editing = this.confirming = this.actionError = null;
+    cx.notify();
+    if (name) this.refresh(cx);
+  }
+
+  edit(item, cx) {
+    this.title.set_value(item.title ?? "");
+    this.text.set_value(item.content ?? "");
+    this.editing = item.id;
+    this.confirming = this.actionError = null;
+    cx.notify();
+  }
+
+  save(id, cx) {
+    this.act(async () => {
+      await editObservation(exec, id, this.viewing, { title: this.title.value(), content: this.text.value() });
+      this.editing = null;
+    }, cx);
+  }
+
+  remove(id, cx) {
+    this.act(async () => { await deleteObservation(exec, id, this.viewing); this.confirming = null; }, cx);
+  }
+
   pin(on, cx) { this.act(() => setPinned(exec, this.record.id, on), cx); }
 
   resolve(cx) { this.act(() => judge(exec, this.detail.key, this.choice), cx); }
@@ -196,7 +232,7 @@ export default class Engram extends View {
     if (this.busy) return;
     this.busy = true;
     cx.spawn(async (cx) => {
-      let all, at, detail, feed = this.feed, error = null, record, recordError;
+      let all, at, detail, feed = this.feed, error = null, record, recordError, items = this.items;
       try {
         await this.agents.update(Date.now()); // before the loop: it is cheap, and a failure only drops the attribution
         // Read again if the scope or the space moved while sqlite was running.
@@ -222,15 +258,19 @@ export default class Engram extends View {
             }
           }
         } while (all !== this.all || at !== folder() || detail !== this.detail);
+        if (this.viewing) {
+          try { items = await loadProject(query, this.viewing); } catch (e) { error = explain(String(e?.message ?? e), database()); }
+        }
       } finally {
         this.busy = false;
       }
+      if (!this.viewing) items = undefined; // closed while reading
       // Every redraw repaints the whole window: only when something visible changed.
       // An event opened from one space's feed doesn't belong to another's.
       const moved = Boolean(detail && !all && this.feed && this.feed.folder !== at);
       const seen = (f, agents, ...rest) => JSON.stringify([f, listing(f, this.type), agents, ...rest]);
       const agents = this.agents.snapshot();
-      const same = seen(feed, agents, error, record, recordError) === seen(this.feed, this.agentsShown, this.error, this.record, this.recordError);
+      const same = seen(feed, agents, error, record, recordError, items) === seen(this.feed, this.agentsShown, this.error, this.record, this.recordError, this.items);
       this.agentsShown = agents;
       if (!moved && same) return;
       if (projectSwitched(this.feed, feed)) {
@@ -241,6 +281,7 @@ export default class Engram extends View {
       this.error = error;
       this.record = record;
       this.recordError = recordError;
+      this.items = items;
       if (moved) this.detail = null;
       cx.notify();
     });
@@ -352,19 +393,70 @@ export default class Engram extends View {
     return div().px(14).py(12).text_size(12).text_color(t.muted).child(text);
   }
 
+  /** A small icon button with a hover label and an accessibility label. */
+  icon(t, id, file, label, onClick, color = t.muted) {
+    return div().id(id).p(4).rounded(6).cursor_pointer().hover((s) => s.bg(t.raised)).role("button").accessibility_label(label).tooltip(label)
+      .on_click((_e, cx) => onClick(cx)).child(svg(`mods/engram/${file}.svg`).size(14).text_color(color));
+  }
+
   blocked(t, m) {
-    const row = (b) => h_flex().id(`ignore-${b.name}`).cursor_pointer().hover((s) => s.bg(t.raised)).px(14).py(5).gap(8).items_center()
-      .role("button").accessibility_label(`${b.ignored ? "Stop ignoring" : "Ignore"} ${b.name}`).on_click((_e, cx) => this.ignore(b.name, cx))
+    const row = (b) => h_flex().id(`blocked-${b.name}`).px(14).py(3).gap(4).items_center()
       .child(div().flex_1().min_w(0).truncate().text_color(b.ignored ? t.muted : t.foreground).child(b.name))
-      .child(div().text_size(12).text_color(t.muted).child(String(b.count)))
-      .child(div().w(52).text_size(12).text_color(t.accent).child(b.ignored ? "ignored" : "ignore"));
-    return [div().px(14).pt(12).pb(6).text_size(12).text_color(t.muted).child("Projects blocking the sync (not enrolled). Click to ignore or restore."), ...m.blocked.map(row)];
+      .child(div().mr(4).text_size(12).text_color(t.muted).child(String(b.count)))
+      .child(this.icon(t, `ignore-${b.name}`, b.ignored ? "eye" : "eye-off", `${b.ignored ? "Stop ignoring" : "Ignore"} ${b.name}`, (cx) => this.ignore(b.name, cx)))
+      .child(this.icon(t, `view-${b.name}`, "file-text", `View the memories of ${b.name}`, (cx) => this.view(b.name, cx)));
+    return [div().px(14).pt(12).pb(6).text_size(12).text_color(t.muted).child("Projects blocking the sync (not enrolled). Ignore or restore them, or view their memories."), ...m.blocked.map(row)];
+  }
+
+  /** One memory: its text, or the edit form, or the delete confirmation. */
+  memory(t, i) {
+    const card = v_flex().id(`memory-${i.id}`).mx(14).mb(8).px(10).py(8).gap(6).rounded(7).bg(t.raised).border(1).border_color(t.border);
+    if (this.editing === i.id) {
+      return card.child(Input.new(this.title)).child(Textarea.new(this.text).h(150))
+        .child(h_flex().gap(6)
+          .child(this.button(t, `save-${i.id}`, "Save", (cx) => this.save(i.id, cx), { primary: true, off: this.working }))
+          .child(this.button(t, `cancel-${i.id}`, "Cancel", (cx) => { this.editing = this.actionError = null; cx.notify(); }, { off: this.working })));
+    }
+    return card
+      .child(h_flex().gap(4).items_start()
+        .child(div().flex_1().min_w(0).font_semibold().child(i.title || "(untitled)"))
+        .child(this.icon(t, `edit-${i.id}`, "pencil", `Edit ${i.title}`, (cx) => this.edit(i, cx)))
+        .child(this.icon(t, `delete-${i.id}`, "trash", `Delete ${i.title}`, (cx) => { this.confirming = i.id; this.editing = this.actionError = null; cx.notify(); }, COLOR.conflict)))
+      .child(div().text_size(12).child(TextView.markdown(`memory-text-${i.id}`, markdown(i.content)).raw_html(false).selectable(true)))
+      .when(this.confirming === i.id, (el) => el.child(h_flex().gap(6).items_center().flex_wrap()
+        .child(div().text_size(12).text_color(COLOR.conflict).child("Delete this memory? This can't be undone."))
+        .child(this.button(t, `confirm-${i.id}`, "Delete", (cx) => this.remove(i.id, cx), { primary: true, off: this.working }))
+        .child(this.button(t, `keep-${i.id}`, "Cancel", (cx) => { this.confirming = null; cx.notify(); }, { off: this.working }))));
+  }
+
+  /** A blocked project's memories in sections by type, with the type chips on top. */
+  project(t) {
+    const list = [h_flex().px(14).pt(10).pb(4).gap(8).items_center()
+      .child(div().id("back-blocked").cursor_pointer().text_size(12).text_color(t.muted).hover((s) => s.text_color(t.foreground)).role("button")
+        .on_click((_e, cx) => this.view(null, cx)).child("‹ Projects"))
+      .child(div().flex_1().min_w(0).truncate().font_semibold().child(this.viewing))];
+    if (this.error) list.push(this.message(t, this.error));
+    if (this.actionError) list.push(div().px(14).pb(6).text_size(12).text_color(COLOR.conflict).child(this.actionError));
+    if (!this.items) return [...list, this.message(t, "Reading engram…")];
+    if (!this.items.length) return [...list, this.message(t, "No memories in this project.")];
+    const m = buildProject(this.items, this.ptype);
+    list.push(h_flex().px(14).pb(6).gap(6).flex_wrap().children(m.types.map(({ type, count }) => {
+      const on = this.ptype === type;
+      return div().id(`ptype-${type}`).px(8).py(1).rounded(6).border(1).border_color(on ? t.accent : t.border).text_size(12).text_color(on ? t.accent : t.muted)
+        .cursor_pointer().hover((s) => s.bg(t.raised)).role("button").aria_selected(on).accessibility_label(`Filter by ${type}: ${count}`)
+        .on_click((_e, cx) => { this.ptype = on ? null : type; cx.notify(); }).child(`${type} ${count}`);
+    })));
+    for (const g of m.groups) {
+      list.push(div().px(14).pt(8).pb(6).text_size(11).font_semibold().text_color(t.muted).child(`${g.type.toUpperCase()} · ${g.items.length}`), ...g.items.map((i) => this.memory(t, i)));
+    }
+    return list;
   }
 
   content(t) {
     const list = this.error ? [this.message(t, this.error)] : [];
     if (!this.feed) return list.length ? list : [this.message(t, "Reading engram…")];
     const m = listing(this.feed, this.type);
+    if (this.viewing) return this.project(t);
     if (this.managing && this.feed.model?.blocked.length) return this.blocked(t, this.feed.model);
     if (!m) return [...list, this.message(t, "No engram project for this space's folder. Choose All to see every project.")];
     if (m.attention.length) list.push(this.attention(t, m.attention));
